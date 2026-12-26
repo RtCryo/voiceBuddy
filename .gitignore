@@ -1,0 +1,18 @@
+# AI assistant tooling
+.opencode/
+.claude/
+.agents/
+
+# Local configuration and credentials
+.env
+.env.*.local
+secrets/
+*.pem
+
+# Build output and local data
+node_modules/
+dist/
+coverage/
+*.sqlite*
+.idea/
+.vscode/

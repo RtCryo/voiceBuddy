@@ -1,0 +1,11 @@
+schema: spec-driven
+
+context: |
+  voiceBuddy is the homeBuddy voice service: the embeddable voice framework (the
+  <homebuddy-voice> web component), the settings web service for the AI provider, key,
+  limits, and usage, the session API, and the MCP client that runs the assistant's actions
+  against the products. It is one Node.js 26 container (TypeScript, Fastify, React 19,
+  SQLite through Node's built-in module) plus an egress relay to the provider's API.
+  It has no product-specific behavior. The shared contract is the root capability
+  homebuddy-voice.
+  User-facing copy is concise English in sentence case.
