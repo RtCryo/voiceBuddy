@@ -12,16 +12,21 @@ const currentPage = (): Page => window.location.hash === '#/usage' ? 'usage' : '
 
 export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
   const [page, setPage] = useState(currentPage)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   useEffect(() => {
-    const change = () => setPage(currentPage())
+    // A message belongs to the view it appeared on.
+    const change = () => {
+      setPage(currentPage())
+      setNotice('')
+      setError('')
+    }
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
   }, [])
   const [view, setView] = useState<SettingsView>()
   const [usage, setUsage] = useState<UsageView>()
-  const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
-  const [notice, setNotice] = useState('')
 
   const fail = useCallback((failure: unknown) => {
     if (failure instanceof RequestError && failure.status === 401) return onSignOut()
@@ -41,7 +46,8 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
     }
   }, [fail])
 
-  useEffect(() => { void load() }, [load])
+  // Conversations add to the usage while the page is open, so each view loads afresh.
+  useEffect(() => { void load() }, [load, page])
 
   const run: Run = async (request, done) => {
     setError('')

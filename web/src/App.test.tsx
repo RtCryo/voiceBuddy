@@ -71,6 +71,13 @@ describe('settings web service', () => {
     expect(await violations()).toEqual([])
   })
 
+  it('loads the costs again when the usage view is opened', async () => {
+    await signedIn()
+    routes['GET /api/usage'] = () => [200, { ...usage, todayUsd: 0.5 }]
+    fireEvent.click(screen.getByRole('link', { name: 'Usage' }))
+    await screen.findByText('$0.50')
+  })
+
   it('sends the key once and clears the field', async () => {
     routes['PUT /api/settings/keys/openai'] = () => [200, { ...view, providers: [{ ...view.providers[0], key: { set: true, last4: 'wxyz' } }] }]
     await signedIn()
