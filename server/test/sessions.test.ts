@@ -91,6 +91,15 @@ describe('opening a session', () => {
     })
     expect(response.status).toBe(400)
   })
+
+  it('refuses a page action without a name', async () => {
+    const app = await start()
+    const response = await app.request('POST', '/voice/api/sessions', {
+      product: 'calendarbuddy', contract: 1, offer: { type: 'simulated-token' },
+      pageActions: [{ description: 'x', parameters: {} }],
+    })
+    expect(response.status).toBe(400)
+  })
 })
 
 describe('tool calls', () => {

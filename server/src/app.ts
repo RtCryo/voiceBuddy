@@ -41,7 +41,7 @@ function sessionRequest(body: unknown): SessionRequest | null {
   if (!(offer.type === 'simulated-token' || (offer.type === 'webrtc-sdp' && typeof offer.sdp === 'string'))) return null
   const actions = (body.pageActions ?? []) as PageAction[]
   const valid = Array.isArray(actions) && actions.length <= 10 && actions.every((action) => isObject(action)
-    && TOOL_NAME.test(String(action.name)) && !action.name.includes('__') && !RESERVED_TOOLS.includes(action.name)
+    && typeof action.name === 'string' && TOOL_NAME.test(action.name) && !action.name.includes('__') && !RESERVED_TOOLS.includes(action.name)
     && typeof action.description === 'string' && isObject(action.parameters))
   return valid ? body as SessionRequest : null
 }
