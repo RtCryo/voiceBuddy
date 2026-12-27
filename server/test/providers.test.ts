@@ -84,6 +84,6 @@ describe('instructions', () => {
   it('fixes the language when one is set', () => {
     const base = { context: [], unavailable: [], page: null }
     expect(instructions({ ...base, language: 'de' })).toContain('Always answer in German')
-    expect(instructions({ ...base, language: 'auto' })).toContain('the language the user speaks')
+    expect(instructions({ ...base, language: 'auto' })).toContain('the language of the user')
   })
 })
