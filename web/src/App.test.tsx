@@ -37,7 +37,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(answer), { status })
   })
 })
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); sessionStorage.clear(); window.location.hash = ''; vi.unstubAllGlobals() })
 
 const violations = async () => (await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } }))
   .violations.map((violation) => violation.id)
@@ -52,7 +52,7 @@ describe('settings web service', () => {
   it('signs in with the homeBuddy account', async () => {
     render(<App />)
     expect(await violations()).toEqual([])
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.test' } })
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'ada@example.test' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'test-password' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await screen.findByText('OpenAI API key')
@@ -64,7 +64,10 @@ describe('settings web service', () => {
     expect(screen.getByText('Voice control is not set up: no key is saved.')).toBeTruthy()
     expect(screen.getByText(/Last changed by ada@example.test/)).toBeTruthy()
     expect(screen.getByText('Not reachable')).toBeTruthy()
-    expect(screen.getByText('$0.056 of $1.00')).toBeTruthy()
+    expect(await violations()).toEqual([])
+    fireEvent.click(screen.getByRole('link', { name: 'Usage' }))
+    await screen.findByText('Daily limit')
+    expect(screen.getByRole('cell', { name: '$0.056' })).toBeTruthy()
     expect(await violations()).toEqual([])
   })
 

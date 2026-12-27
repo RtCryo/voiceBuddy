@@ -1,13 +1,22 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react'
 import type { SettingsView, UsageView } from '../../shared/types.ts'
 import { api, RequestError } from './api.ts'
+import { AppShell, type Page } from './AppShell.tsx'
 
 const LANGUAGES = [['auto', 'Automatic'], ['en', 'English'], ['de', 'German'], ['ru', 'Russian']]
 const usd = (value: number) => `$${value.toFixed(value !== 0 && value < 0.1 ? 3 : 2)}`
 
 type Run = (request: () => Promise<SettingsView>, done: string) => Promise<boolean>
 
+const currentPage = (): Page => window.location.hash === '#/usage' ? 'usage' : 'settings'
+
 export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
+  const [page, setPage] = useState(currentPage)
+  useEffect(() => {
+    const change = () => setPage(currentPage())
+    window.addEventListener('hashchange', change)
+    return () => window.removeEventListener('hashchange', change)
+  }, [])
   const [view, setView] = useState<SettingsView>()
   const [usage, setUsage] = useState<UsageView>()
   const [error, setError] = useState('')
@@ -63,33 +72,34 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
   }
 
   return (
-    <main className="mx-auto max-w-3xl space-y-4 px-4 py-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="m-0">Voice settings</h1>
-        <button className="button button-secondary" onClick={onSignOut}>Sign out</button>
+    <AppShell page={page} onSignOut={onSignOut}>
+      <header className="page-heading">
+        <div>
+          <h1>{page === 'usage' ? 'Usage' : 'Voice settings'}</h1>
+          <p>{page === 'usage' ? 'What the conversations are estimated to cost.' : 'One place for the voice of every homeBuddy tool.'}</p>
+        </div>
       </header>
-      {error && <p role="alert" className="error">{error}</p>}
-      <p role="status" aria-live="polite" className={notice ? 'success' : 'sr-only'}>{notice}</p>
-      {!view || !usage ? <p className="muted">Loading…</p> : (
-        <>
-          {view.settings.changedBy && (
-            <p className="muted">
-              Last changed by {view.settings.changedBy} on {new Date(view.settings.changedAt!).toLocaleString('en-GB')}.
-            </p>
-          )}
+      {error && <div role="alert" className="notice notice-error">{error}</div>}
+      <div role="status" aria-live="polite" className={notice ? 'notice notice-success' : 'sr-only'}>{notice}</div>
+      {!view || !usage ? <p className="hint">Loading…</p> : page === 'usage' ? <Costs usage={usage} /> : (
+        <div className="stack">
           <Keys view={view} run={run} onTest={test} />
           <General key={view.settings.version} view={view} run={run} fieldErrors={fieldErrors} />
           <Products view={view} run={run} />
           <Prices view={view} run={run} />
-          <Costs usage={usage} />
-        </>
+          {view.settings.changedBy && (
+            <p className="hint">
+              Last changed by {view.settings.changedBy} on {new Date(view.settings.changedAt!).toLocaleString('en-GB')}.
+            </p>
+          )}
+        </div>
       )}
-    </main>
+    </AppShell>
   )
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="card space-y-4"><h2 className="m-0">{title}</h2>{children}</section>
+  return <section className="surface panel"><h2>{title}</h2>{children}</section>
 }
 
 function Keys({ view, run, onTest }: { view: SettingsView; run: Run; onTest: () => void }) {
@@ -103,20 +113,20 @@ function Keys({ view, run, onTest }: { view: SettingsView; run: Run; onTest: () 
 
   return (
     <Section title={`${provider.name} API key`}>
-      <p className="muted m-0">
+      <p className="hint">
         {provider.key.set ? `A key ending in ${provider.key.last4} is saved. It cannot be shown again.` : 'Voice control is not set up: no key is saved.'}
       </p>
-      <form className="flex flex-wrap items-end gap-3" onSubmit={save}>
-        <label className="min-w-0 flex-1">
-          <span className="label">{provider.key.set ? 'Replace the key' : 'API key'}</span>
-          <input className="input" type="password" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
+      <form className="actions" onSubmit={save}>
+        <label className="field">
+          <span>{provider.key.set ? 'Replace the key' : 'API key'}</span>
+          <input type="password" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
         </label>
-        <button className="button" disabled={!value}>Save key</button>
+        <button type="submit" className="button button-primary" disabled={!value}>Save key</button>
       </form>
       {provider.key.set && (
-        <div className="flex flex-wrap gap-3">
-          <button className="button button-secondary" onClick={onTest}>Test key</button>
-          <button className="button button-secondary" onClick={() => void run(() => api('DELETE', `/api/settings/keys/${provider.id}`), 'The key is removed.')}>
+        <div className="actions">
+          <button type="button" className="button button-secondary" onClick={onTest}>Test key</button>
+          <button type="button" className="button button-danger" onClick={() => void run(() => api('DELETE', `/api/settings/keys/${provider.id}`), 'The key is removed.')}>
             Remove key
           </button>
         </div>
@@ -130,11 +140,11 @@ function General({ view, run, fieldErrors }: { view: SettingsView; run: Run; fie
   const provider = view.providers.find((entry) => entry.id === draft.provider)!
   const set = (change: Partial<typeof draft>) => setDraft({ ...draft, ...change })
 
-  const field = (name: string, label: string, control: (props: { className: string; 'aria-invalid': boolean }) => ReactNode) => (
-    <label className="block">
-      <span className="label">{label}</span>
-      {control({ className: 'input', 'aria-invalid': name in fieldErrors })}
-      {fieldErrors[name] && <span className="mt-1 block text-[var(--color-danger)]">{fieldErrors[name]}</span>}
+  const field = (name: string, label: string, control: (props: { 'aria-invalid': boolean }) => ReactNode) => (
+    <label className="field">
+      <span>{label}</span>
+      {control({ 'aria-invalid': name in fieldErrors })}
+      {fieldErrors[name] && <span className="field-error">{fieldErrors[name]}</span>}
     </label>
   )
   const select = (name: 'provider' | 'model' | 'voice' | 'language', label: string, options: string[][]) =>
@@ -155,15 +165,15 @@ function General({ view, run, fieldErrors }: { view: SettingsView; run: Run; fie
 
   return (
     <Section title="Voice control">
-      <form className="space-y-4" noValidate onSubmit={(event) => {
+      <form className="stack" noValidate onSubmit={(event) => {
         event.preventDefault()
         void run(() => api('PUT', '/api/settings', draft), 'Saved. It applies to the next conversation.')
       }}>
-        <label className="flex min-h-11 items-center gap-3 font-medium">
-          <input type="checkbox" className="size-5" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
+        <label className="check-label">
+          <input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
           Voice control is on
         </label>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="form-grid">
           {select('provider', 'Provider', view.providers.map((entry) => [entry.id, entry.name]))}
           {select('model', 'Model', provider.models.map((model) => [model, model]))}
           {select('voice', 'Voice', provider.voices.map((voice) => [voice, voice]))}
@@ -175,7 +185,7 @@ function General({ view, run, fieldErrors }: { view: SettingsView; run: Run; fie
           {number('silenceTimeoutSeconds', 'End after silence (seconds)')}
           {number('maxDurationSeconds', 'Longest conversation (seconds)')}
         </div>
-        <button className="button">Save</button>
+        <div className="actions"><button type="submit" className="button button-primary">Save</button></div>
       </form>
     </Section>
   )
@@ -184,16 +194,18 @@ function General({ view, run, fieldErrors }: { view: SettingsView; run: Run; fie
 function Products({ view, run }: { view: SettingsView; run: Run }) {
   return (
     <Section title="Products">
-      {view.products.length === 0 && <p className="muted m-0">No product is connected.</p>}
-      <ul className="m-0 list-none space-y-2 p-0">
+      {view.products.length === 0 && <p className="hint">No product is connected.</p>}
+      <ul className="product-list">
         {view.products.map((product) => (
-          <li key={product.name} className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex min-h-11 items-center gap-3">
-              <input type="checkbox" className="size-5" checked={product.enabled} onChange={(event) => void run(
+          <li key={product.name}>
+            <label className="check-label">
+              <input type="checkbox" checked={product.enabled} onChange={(event) => void run(
                 () => api('PUT', `/api/settings/products/${product.name}`, { enabled: event.target.checked }), 'Saved.')} />
               {product.name}
             </label>
-            <span className="muted">{product.reachable ? 'Reachable' : 'Not reachable'}</span>
+            <span className={`status-badge ${product.reachable ? 'status-success' : 'status-neutral'}`}>
+              {product.reachable ? 'Reachable' : 'Not reachable'}
+            </span>
           </li>
         ))}
       </ul>
@@ -210,23 +222,25 @@ function Prices({ view, run }: { view: SettingsView; run: Run }) {
   const provider = view.providers.find((entry) => entry.id === view.settings.provider)!
   const model = view.settings.model
   return (
-    <details className="card">
-      <summary className="cursor-pointer font-semibold">Prices used for estimates ({model})</summary>
-      <p className="muted">USD per million tokens. Change them when {provider.name} changes its prices.</p>
-      <form key={JSON.stringify(provider.prices[model])} className="grid gap-4 sm:grid-cols-3" onSubmit={(event) => {
+    <details className="surface panel">
+      <summary>Prices used for estimates ({model})</summary>
+      <p className="hint">USD per million tokens. Change them when {provider.name} changes its prices.</p>
+      <form key={JSON.stringify(provider.prices[model])} onSubmit={(event) => {
         event.preventDefault()
         const form = new FormData(event.currentTarget)
         const price = Object.fromEntries(Object.keys(PRICE_LABELS).map((name) => [name, Number(form.get(name))]))
         void run(() => api('PUT', `/api/settings/prices/${provider.id}/${model}`, price), 'Prices are saved.')
       }}>
-        {Object.entries(PRICE_LABELS).map(([name, label]) => (
-          <label key={name} className="block">
-            <span className="label">{label}</span>
-            <input className="input" name={name} type="number" min="0" step="any" required
-              defaultValue={provider.prices[model]![name as keyof typeof PRICE_LABELS]} />
-          </label>
-        ))}
-        <button className="button sm:col-span-3 sm:justify-self-start">Save prices</button>
+        <div className="form-grid three">
+          {Object.entries(PRICE_LABELS).map(([name, label]) => (
+            <label key={name} className="field">
+              <span>{label}</span>
+              <input name={name} type="number" min="0" step="any" required
+                defaultValue={provider.prices[model]![name as keyof typeof PRICE_LABELS]} />
+            </label>
+          ))}
+        </div>
+        <button type="submit" className="button button-primary">Save prices</button>
       </form>
     </details>
   )
@@ -234,24 +248,29 @@ function Prices({ view, run }: { view: SettingsView; run: Run }) {
 
 function Costs({ usage }: { usage: UsageView }) {
   return (
-    <Section title="Costs (estimates)">
-      <dl className="m-0 flex flex-wrap gap-8">
-        <div><dt className="muted">Today</dt><dd className="m-0 text-xl font-semibold">{usd(usage.todayUsd)} of {usd(usage.dailyLimitUsd)}</dd></div>
-        <div><dt className="muted">This month</dt><dd className="m-0 text-xl font-semibold">{usd(usage.monthUsd)}</dd></div>
+    <>
+      <dl className="metrics">
+        <div className="surface metric"><dt>Today</dt><dd>{usd(usage.todayUsd)}</dd></div>
+        <div className="surface metric"><dt>Daily limit</dt><dd>{usd(usage.dailyLimitUsd)}</dd></div>
+        <div className="surface metric"><dt>This month</dt><dd>{usd(usage.monthUsd)}</dd></div>
       </dl>
-      {usage.days.length === 0 ? <p className="muted m-0">No conversations this month.</p> : (
-        <table className="w-full text-left">
-          <thead><tr><th>Day</th><th>Product</th><th>Conversations</th><th className="text-right">Estimate</th></tr></thead>
-          <tbody>
-            {usage.days.map((row) => (
-              <tr key={`${row.day}-${row.product}`} className="border-t border-[var(--color-border)]">
-                <td className="py-2">{row.day}</td><td>{row.product}</td><td>{row.conversations}</td>
-                <td className="text-right">{usd(row.usd)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {usage.days.length === 0 ? (
+        <div className="surface empty-state"><h2>No conversations this month</h2><p className="hint">Use the voice button in a homeBuddy tool.</p></div>
+      ) : (
+        <div className="surface table-wrap">
+          <table>
+            <caption className="sr-only">Estimated cost per day and product</caption>
+            <thead><tr><th>Day</th><th>Product</th><th>Conversations</th><th className="number">Estimate</th></tr></thead>
+            <tbody>
+              {usage.days.map((row) => (
+                <tr key={`${row.day}-${row.product}`}>
+                  <td>{row.day}</td><td>{row.product}</td><td>{row.conversations}</td><td className="number">{usd(row.usd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-    </Section>
+    </>
   )
 }
