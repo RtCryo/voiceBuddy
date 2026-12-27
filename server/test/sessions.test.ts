@@ -200,6 +200,15 @@ describe('confirmation', () => {
     expect((await confirm(confirmation.id, true, await token('account-1', ['voicebuddy'], '-5m'))).status).toBe(401)
     expect(count('delete_appointments')).toBe(0)
   })
+
+  it('belongs to the conversation that asked for it', async () => {
+    const app = await start()
+    const { confirmation } = (await app.call(['calendarbuddy__delete_appointments', { id: 1 }])).body
+    const other = (await app.open()).body.sessionId as string
+    const url = `/voice/api/sessions/${other}/confirmations/${confirmation.id}`
+    expect((await app.request('POST', url, { confirm: true }, app.bearer)).status).toBe(404)
+    expect(app.count('delete_appointments')).toBe(0)
+  })
 })
 
 describe('usage', () => {

@@ -8,7 +8,7 @@
 
 - [x] 2.1 Create the npm workspace of decision A with TypeScript, lint, Vitest, and builds. Verify that `npm run lint`, `npm test`, and `npm run build` pass.
 - [x] 2.2 Add the Dockerfile, `docker-compose.yml`, `.env.example`, and `egress/` configuration. Verify that `docker compose config` passes and the image runs as a non-root user with a read-only file system.
-- [ ] 2.3 Add CI, pull-request title check, release-please, image publication, and Renovate as in calendarBuddy. Verify that `ci` passes on the pull request.
+- [x] 2.3 Add CI, pull-request title check, release-please, image publication, and Renovate as in calendarBuddy. Verify that `ci` passes on the pull request.
 
 ## 3. Server
 

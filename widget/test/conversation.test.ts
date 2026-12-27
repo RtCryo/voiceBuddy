@@ -227,4 +227,25 @@ describe('confirmation', () => {
       expect(test.controller.view.confirmation).toBeNull()
     }
   })
+
+  it('stays open on a spoken yes, which the server rejects', async () => {
+    const test = await waiting()
+    const rejected = { status: 'rejected' }
+    test.api.toolCalls.mockResolvedValueOnce(answer({ results: [{ callId: 'c1', output: rejected }] }))
+    await test.calls('calendarbuddy__delete_appointments')
+    expect(test.connection.sent.at(-2)).toMatchObject({ output: rejected })
+    expect(test.controller.view.confirmation).toEqual(confirmation)
+    expect(test.api.confirm).not.toHaveBeenCalled()
+  })
+
+  it('names a partial failure on screen and to the model', async () => {
+    const test = await waiting()
+    test.api.confirm.mockResolvedValueOnce({
+      outcome: 'done', changed: ['calendarbuddy'],
+      results: [{ ok: true, output: {} }, { ok: false, output: { error: 'Changed meanwhile' } }],
+    })
+    await test.controller.decide(true)
+    expect(test.controller.view.message).toBe('Some actions failed.')
+    expect(test.connection.sent.at(-2)).toMatchObject({ kind: 'notify', text: expect.stringContaining('Changed meanwhile') })
+  })
 })
