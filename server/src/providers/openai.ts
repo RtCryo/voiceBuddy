@@ -31,7 +31,8 @@ const API = 'https://api.openai.com/v1'
 /** What OpenAI names as wrong with a request. It goes to the user's screen, never to a log. */
 function rejection(body: string): string {
   try {
-    const { message, param } = (JSON.parse(body) as { error: { message?: unknown; param?: unknown } }).error
+    const { error } = JSON.parse(body) as { error: string | { message?: unknown; param?: unknown } }
+    const { message, param } = typeof error === 'string' ? { message: error, param: undefined } : error
     const detail = [param, message].filter((part) => typeof part === 'string' && part).join(': ')
     return detail ? ` (${detail.slice(0, 300)})` : ''
   } catch {
@@ -60,10 +61,10 @@ export function openAiProvider(fetch: Fetch): ProviderAdapter {
     }
     if (response.ok) return response.text()
     if (response.status === 401) throw new ProviderError('OpenAI rejected the API key')
-    if (response.status === 403 || response.status === 404)
-      throw new ProviderError('The API key has no access to this model')
     if (response.status === 429) throw new ProviderError('OpenAI reports a rate or spending limit')
-    const detail = response.status === 400 ? rejection(await response.text().catch(() => '')) : ''
+    const detail = [400, 403, 404].includes(response.status) ? rejection(await response.text().catch(() => '')) : ''
+    if (response.status === 403 || response.status === 404)
+      throw new ProviderError(`The API key has no access to this model, status ${response.status}${detail}`)
     throw new ProviderError(`OpenAI answered with status ${response.status}${detail}`)
   }
 

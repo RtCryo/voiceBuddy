@@ -60,6 +60,14 @@ describe('OpenAI adapter', () => {
       .rejects.toThrow('OpenAI rejected the API key')
   })
 
+  it('passes on why OpenAI refuses access to a model', async () => {
+    const refused: Fetch = async () => ({
+      ok: false, status: 403, text: async () => JSON.stringify({ error: { message: 'Missing scopes: api.model.read' } }),
+    })
+    await expect(openAiProvider(refused).testKey('sk-hidden', 'gpt-realtime-2.1-mini'))
+      .rejects.toThrow('The API key has no access to this model, status 403 (Missing scopes: api.model.read)')
+  })
+
   it('connects to the relay and asks it for the real host', async () => {
     const received: Buffer[] = []
     const relay = createServer((socket) => socket.once('data', (data: Buffer) => { received.push(data); socket.destroy() }))
