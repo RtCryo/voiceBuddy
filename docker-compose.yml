@@ -1,0 +1,107 @@
+# voiceBuddy service file of the central homeBuddy project (openspec: add-voice-buddy, root change
+# add-homebuddy-voice). The root docker-compose.yml includes this file and starts it in the project
+# `homebuddy`. Start the whole stack from the root workspace with `scripts/homebuddy.sh up`; this
+# file is not meant to run on its own. See docs/ARCHITECTURE.md for the networks.
+#
+# Nothing is published on a host port. Local builds come from the root build mode
+# (`scripts/homebuddy.sh up --build`).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Baseline of root capability homebuddy-container-hardening, shared by every container here.
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  restart: unless-stopped
+  logging: *default-logging
+
+services:
+  voicebuddy-app:
+    <<: *hardening
+    image: ghcr.io/rtcryo/voicebuddy-app:${VOICEBUDDY_VERSION:?Set VOICEBUDDY_VERSION to a released version (see .env.example)}
+    container_name: voicebuddy-app
+    # The image's node user.
+    user: "1000:1000"
+    tmpfs:
+      - /tmp
+    mem_limit: 192m
+    pids_limit: 128
+    environment:
+      VOICEBUDDY_SECRETS_KEY: ${VOICEBUDDY_SECRETS_KEY:?Set VOICEBUDDY_SECRETS_KEY in .env}
+      # The user's token is sent to these addresses only, so they come from this file alone.
+      VOICEBUDDY_PRODUCTS: calendarbuddy=http://calendarbuddy-calendar-api:8080/mcp
+      AUTH_URL: http://auth:8080
+      AUTH_JWKS_URI: http://auth:8080/.well-known/jwks.json
+      AUTH_ISSUER: ${AUTH_ISSUER:-homebuddy-auth}
+      AUTH_AUDIENCE: voicebuddy
+      OPENAI_RELAY: voicebuddy-egress:8443
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://homebuddy-alloy:4318/v1/traces
+    volumes:
+      - voicebuddy-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      voicebuddy-egress:
+        condition: service_healthy
+    networks:
+      homebuddy-edge: {}
+      voicebuddy-identity: {}
+      voicebuddy-embed: {}
+      voicebuddy-metrics: {}
+      calendarbuddy-voice: {}
+      voicebuddy-backend: {}
+
+  voicebuddy-egress:
+    <<: *hardening
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    container_name: voicebuddy-egress
+    user: "101"
+    tmpfs:
+      - /tmp
+    mem_limit: 32m
+    pids_limit: 32
+    volumes:
+      - ./egress/nginx.conf:/etc/nginx/nginx.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    networks:
+      voicebuddy-backend: {}
+      voicebuddy-egress: {}
+
+volumes:
+  # Settings, encrypted provider keys, and usage.
+  voicebuddy-data:
+
+networks:
+  voicebuddy-backend:
+    internal: true
+  # The only network of this file with a way out; only the relay is on it.
+  voicebuddy-egress: {}
+  homebuddy-edge:
+    external: true
+    name: homebuddy-edge
+  voicebuddy-identity:
+    external: true
+    name: voicebuddy-identity
+  voicebuddy-embed:
+    external: true
+    name: voicebuddy-embed
+  voicebuddy-metrics:
+    external: true
+    name: voicebuddy-metrics
+  calendarbuddy-voice:
+    external: true
+    name: calendarbuddy-voice

@@ -1,0 +1,32 @@
+FROM node:26-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY widget/package.json widget/
+COPY web/package.json web/
+RUN npm ci
+COPY . .
+RUN npm run build
+
+# Node runs the TypeScript sources of the server directly, so there is no server build.
+FROM node:26-alpine
+WORKDIR /app
+ENV NODE_ENV=production VOICEBUDDY_DB=/data/voicebuddy.sqlite
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY widget/package.json widget/
+COPY web/package.json web/
+RUN npm ci --omit=dev --workspace server && npm cache clean --force && mkdir /data && chown node:node /data
+COPY server/src server/src
+COPY server/migrations server/migrations
+COPY shared shared
+COPY --from=build /app/web/dist web/dist
+COPY --from=build /app/widget/dist widget/dist
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.source="https://github.com/RtCryo/voiceBuddy" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.revision="$REVISION"
+USER node
+EXPOSE 8080 8081
+CMD ["node", "server/src/main.ts"]

@@ -1,0 +1,23 @@
+# Add a provider
+
+A provider has a server half and a browser half. No other code knows the provider.
+
+1. **Server half**: implement `ProviderAdapter` from
+   [types.ts](../server/src/providers/types.ts): models, voices, default prices per million tokens,
+   key test, and opening a session. Errors are `ProviderError` with a message that never holds the key.
+2. **Browser half**: implement `ProviderConnection` from
+   [types.ts](../widget/src/provider/types.ts) and load it on demand in
+   [element.ts](../widget/src/element.ts). Translate the provider's events into `state`,
+   `userSpeaking`, `toolCalls` (all calls of one response together), `usage`, and `error`.
+3. **Connection type**: if the provider does not use a WebRTC offer, add its type to `Connection` and
+   `Offer` in [types.ts](../shared/types.ts). The key must stay on the server.
+4. **Register** the adapter in [main.ts](../server/src/main.ts).
+5. **Egress**: add one port and one fixed host to [nginx.conf](../egress/nginx.conf) and point the
+   adapter at it. Let the browser reach the provider as the root capability `homebuddy-voice` states.
+6. **Test**: add both halves to the shared contract tests in
+   [providers.test.ts](../server/test/providers.test.ts) and
+   [providers.test.ts](../widget/test/providers.test.ts). A test that calls the real provider needs
+   the owner's consent.
+
+The simulated provider ([server](../server/src/providers/simulated.ts),
+[browser](../widget/src/provider/simulated.ts)) is the smallest example.
