@@ -1,6 +1,6 @@
 import { CANCEL_TOOL, type Confirmation, END_TOOL, type PageAction, type ToolCall, type Usage, type VoiceConfig } from '../../shared/types.ts'
 import { ApiError, type VoiceApi } from './api.ts'
-import type { ConnectionEvents, ProviderConnection } from './provider/types.ts'
+import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './provider/types.ts'
 
 export type State = 'idle' | 'notice' | 'connecting' | 'listening' | 'speaking' | 'working' | 'ended' | 'error'
 
@@ -13,6 +13,8 @@ export type View = {
   /** Show a link to the settings web service. */
   settingsLink: boolean
   providerName: string
+  /** The browser turns speech into text for this provider. */
+  browserSpeech: boolean
   confirmation: Confirmation | null
 }
 
@@ -28,8 +30,10 @@ export type Registration = {
 
 export type Dependencies = {
   api: VoiceApi
-  connect: (provider: string, events: ConnectionEvents) => Promise<ProviderConnection>
+  connect: (provider: string, events: ConnectionEvents, options: ConnectionOptions) => Promise<ProviderConnection>
   getMedia: () => Promise<MediaStream>
+  /** The speech functions of the browser. */
+  speech: { supported(): boolean; unlock(): void }
   consent: { given(provider: string): boolean; give(provider: string): void }
   render: (view: View) => void
   now?: () => number
@@ -42,6 +46,8 @@ const END_MESSAGES: Partial<Record<EndReason, string>> = {
   error: 'Voice control stopped because of an error.',
 }
 
+const MICROPHONE_BLOCKED = 'The microphone is blocked. Allow it for this site in your browser, then press again.'
+
 /** How long to let the assistant finish a sentence before ending on request or at the limit. */
 const LAST_WORDS_MS = 6000
 
@@ -52,7 +58,7 @@ const LAST_WORDS_MS = 6000
 export class ConversationController {
   readonly #options: Registration
   readonly #deps: Dependencies
-  #view: View = { state: 'idle', message: '', settingsLink: false, providerName: '', confirmation: null }
+  #view: View = { state: 'idle', message: '', settingsLink: false, providerName: '', browserSpeech: false, confirmation: null }
   /** Changes with every start and end, so late answers of an earlier conversation are dropped. */
   #generation = 0
   #config?: VoiceConfig
@@ -80,6 +86,15 @@ export class ConversationController {
     return this.#view
   }
 
+  /** Known before the first press, because some browsers only speak if the press itself started it. */
+  prepare(config: VoiceConfig) {
+    this.#config = config
+  }
+
+  #unlockSpeech() {
+    if (this.#config?.speech === 'browser' && this.#deps.speech.supported()) this.#deps.speech.unlock()
+  }
+
   get active() {
     return ['connecting', 'listening', 'speaking', 'working'].includes(this.#view.state)
   }
@@ -96,6 +111,7 @@ export class ConversationController {
   async press(): Promise<void> {
     if (this.active) return this.end('button')
     if (this.#view.state === 'notice') return
+    this.#unlockSpeech()
     const generation = ++this.#generation
     this.#set({ state: 'connecting', message: '', settingsLink: false })
     let config
@@ -111,13 +127,17 @@ export class ConversationController {
     if (!config.enabled) return this.#fail('Voice control is switched off.')
     if (!config.configured) return this.#fail('Voice control is not set up yet.', true)
     if (config.limitReached) return this.#fail(END_MESSAGES.limit!, true)
+    const browserSpeech = config.speech === 'browser'
+    if (browserSpeech && !this.#deps.speech.supported())
+      return this.#fail(`This browser has no speech recognition, so it cannot be used with ${config.providerName}.`, true)
     if (!this.#deps.consent.given(config.provider))
-      return this.#set({ state: 'notice', providerName: config.providerName })
+      return this.#set({ state: 'notice', providerName: config.providerName, browserSpeech })
     await this.#start(generation)
   }
 
   async agree(): Promise<void> {
     if (this.#view.state !== 'notice' || !this.#config) return
+    this.#unlockSpeech()
     this.#deps.consent.give(this.#config.provider)
     const generation = ++this.#generation
     this.#set({ state: 'connecting' })
@@ -130,15 +150,15 @@ export class ConversationController {
 
   async #start(generation: number) {
     const config = this.#config!
-    let media: MediaStream
+    let media: MediaStream | undefined
     try {
-      media = await this.#deps.getMedia()
+      if (config.speech === 'provider') media = await this.#deps.getMedia()
     } catch {
       if (generation === this.#generation)
-        this.#fail('The microphone is blocked. Allow it for this site in your browser, then press again.')
+        this.#fail(MICROPHONE_BLOCKED)
       return
     }
-    if (generation !== this.#generation) return stopTracks(media)
+    if (generation !== this.#generation) return media && stopTracks(media)
     this.#media = media
     this.#startedAt = this.#now()
     this.#usageSeq = 0
@@ -151,10 +171,24 @@ export class ConversationController {
       userSpeaking: (active) => { if (generation === this.#generation) { this.#userSpeaking = active; this.#refresh() } },
       toolCalls: (calls) => { if (generation === this.#generation) void this.#toolCalls(calls, generation) },
       usage: (usage) => { if (generation === this.#generation) void this.#usage(usage, generation) },
-      error: () => { if (generation === this.#generation) void this.end('connection') },
+      limit: () => { if (generation === this.#generation) this.#endSoon('limit') },
+      error: (message) => {
+        if (generation === this.#generation) void this.end(message === undefined ? 'connection' : 'error', message)
+      },
+    }
+    const options: ConnectionOptions = {
+      language: config.language,
+      turn: async (input, signal) => {
+        try {
+          return await this.#deps.api.turn(this.#session!, input, signal)
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401 && generation === this.#generation) this.#signedOut()
+          throw error
+        }
+      },
     }
     try {
-      const connection = await this.#deps.connect(config.provider, events)
+      const connection = await this.#deps.connect(config.provider, events, options)
       if (generation !== this.#generation) return connection.close()
       this.#connection = connection
       await connection.connect(media, async (offer) => {
@@ -339,7 +373,7 @@ export class ConversationController {
   }
 
   /** Ends the conversation from any state; unconfirmed actions are discarded. */
-  async end(reason: EndReason): Promise<void> {
+  async end(reason: EndReason, message = END_MESSAGES[reason] ?? ''): Promise<void> {
     if (!this.active && this.#view.state !== 'notice') return
     const session = this.#session
     const confirmation = this.#view.confirmation
@@ -351,7 +385,7 @@ export class ConversationController {
     const failed = reason === 'connection' || reason === 'error'
     this.#set({
       state: failed ? 'error' : 'ended', confirmation: null,
-      message: END_MESSAGES[reason] ?? '', settingsLink: reason === 'limit',
+      message, settingsLink: reason === 'limit',
     })
     if (!session) return
     if (confirmation) await this.#deps.api.confirm(session, confirmation.id, false).catch(() => {})

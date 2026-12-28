@@ -5,6 +5,7 @@ import {
 } from '../../shared/types.ts'
 import type { Metrics } from './metrics.ts'
 import { type Products, type ProductTool, ProductTimeout, ProductUnauthorized, ProductUnavailable } from './mcp.ts'
+import type { TextConversation } from './providers/types.ts'
 import { span } from './tracing.ts'
 
 export const CONFIRMATION_SECONDS = 60
@@ -36,6 +37,13 @@ export type Conversation = {
   calls: Map<string, Promise<Outcome>>
   pending?: Pending
   queue: Promise<unknown>
+  /** voiceBuddy calls the model and measures the usage itself. */
+  textTurns: boolean
+  /** Holds the conversation's words. Gone once the conversation has ended. */
+  text?: TextConversation
+  textTimer?: ReturnType<typeof setTimeout>
+  turn?: { controller: AbortController; done: Promise<void> }
+  turns: number
 }
 
 const visible = (tools: ProductTool[]) => {
@@ -76,6 +84,7 @@ export class Conversations {
     const conversation: Conversation = {
       ...input, id: randomUUID(), openedAt: this.#now(), seen: this.#now(),
       loaded: new Map(), available: [], unavailable: [], calls: new Map(), queue: Promise.resolve(),
+      textTurns: false, turns: 0,
     }
     await Promise.all([...this.#products.urls.keys()].filter((name) => this.#enabled(name)).map(async (name) => {
       try {
@@ -110,8 +119,24 @@ export class Conversations {
     return conversation
   }
 
-  end(id: string) {
-    this.#map.delete(id)
+  /** Keeps the conversation's words until `forget`, or until `seconds` have passed. */
+  keepText(conversation: Conversation, text: TextConversation, seconds: number) {
+    conversation.textTurns = true
+    conversation.text = text
+    conversation.textTimer = setTimeout(() => this.forget(conversation), seconds * 1000)
+    conversation.textTimer.unref()
+  }
+
+  /** Discards the words. The record stays, so that late reports still find it. */
+  forget(conversation: Conversation) {
+    clearTimeout(conversation.textTimer)
+    conversation.turn?.controller.abort()
+    conversation.text?.close()
+    conversation.text = undefined
+  }
+
+  forgetAll() {
+    for (const conversation of this.#map.values()) this.forget(conversation)
   }
 
   contexts(conversation: Conversation) {

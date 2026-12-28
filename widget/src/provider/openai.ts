@@ -81,6 +81,7 @@ export function openAiConnection(
 
   return {
     async connect(media, open) {
+      if (!media) throw new Error('OpenAI needs the microphone')
       peer = createPeer()
       audio = new Audio()
       audio.autoplay = true

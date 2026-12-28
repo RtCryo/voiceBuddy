@@ -2,13 +2,14 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { describe, expect, it } from 'vitest'
 import { instructions } from '../src/providers/instructions.ts'
+import { claudeProvider } from '../src/providers/claude.ts'
 import { type Fetch, openAiProvider, relayFetch } from '../src/providers/openai.ts'
 import { simulatedProvider } from '../src/providers/simulated.ts'
 import { type ProviderAdapter, ProviderError, type SessionConfig } from '../src/providers/types.ts'
 import type { Offer } from '../../shared/types.ts'
 
 const config: SessionConfig = {
-  model: 'gpt-realtime-2.1-mini', voice: 'marin', instructions: 'Help.', safetyId: 'hash',
+  model: 'gpt-realtime-2.1-mini', voice: 'marin', instructions: 'Help.', safetyId: 'hash', language: 'auto',
   tools: [{ name: 'a__b', description: 'B', parameters: { type: 'object' } }],
 }
 
@@ -20,6 +21,7 @@ const fetchStub = (status = 201): Fetch => async (url, init) => {
 
 describe.each<[ProviderAdapter, Offer, string]>([
   [openAiProvider(fetchStub()), { type: 'webrtc-sdp', sdp: 'v=0 offer' }, 'sk-good'],
+  [claudeProvider(), { type: 'text-turns', language: 'de-DE' }, 'sk-good'],
   [simulatedProvider(), { type: 'simulated-token' }, 'sk-good'],
 ])('provider contract: %s', (provider, offer, key) => {
   it('describes its models, voices, and a price for every model', () => {
@@ -84,6 +86,7 @@ describe('instructions', () => {
   it('fixes the language when one is set', () => {
     const base = { context: [], unavailable: [], page: null }
     expect(instructions({ ...base, language: 'de' })).toContain('Always answer in German')
+    expect(instructions({ ...base, language: 'de-DE' })).toContain('Always answer in German.')
     expect(instructions({ ...base, language: 'auto' })).toContain('the language of the user')
   })
 })

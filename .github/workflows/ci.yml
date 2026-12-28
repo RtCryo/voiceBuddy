@@ -69,6 +69,7 @@ jobs:
           done
           docker exec app wget -q -O /dev/null http://127.0.0.1:8080/healthz
           test "$(docker exec app id -u)" = "1000"
+          docker exec app claude --version
           docker logs app
 
   compose:
@@ -87,7 +88,8 @@ jobs:
 
       - name: Validate the relay configuration
         run: |
-          docker run --rm --add-host api.openai.com:127.0.0.1 -v "$PWD/egress/nginx.conf:/etc/nginx/nginx.conf:ro" \
+          docker run --rm --add-host api.openai.com:127.0.0.1 --add-host api.anthropic.com:127.0.0.1 \
+            -v "$PWD/egress/nginx.conf:/etc/nginx/nginx.conf:ro" \
             "$(grep -o 'nginxinc/nginx-unprivileged:\S*' docker-compose.yml)" nginx -t
 
   openspec:

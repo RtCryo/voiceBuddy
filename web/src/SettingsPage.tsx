@@ -108,32 +108,55 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="surface panel"><h2>{title}</h2>{children}</section>
 }
 
+type Provider = SettingsView['providers'][number]
+
+const capitalize = (text: string) => text[0]!.toUpperCase() + text.slice(1)
+
+function CredentialSource({ provider }: { provider: Provider }) {
+  const { instruction, url } = provider.credential
+  return <>{instruction}{url && <> <a className="underline" href={url} target="_blank" rel="noopener">More about it</a></>}</>
+}
+
+/** What is different for a provider without speech of its own. */
+function SpeechNotes({ provider }: { provider: Provider }) {
+  if (provider.speech !== 'browser') return null
+  return (
+    <ul className="hint list-disc pl-5">
+      <li>{provider.name} works with text. The browser of each device turns speech into text and reads the answers aloud, so quality and voice depend on the device.</li>
+      <li>The browser may send the audio to its manufacturer.</li>
+      <li>With the answer language “Automatic”, only the language of the browser is recognized. Choose a language if people speak another one.</li>
+    </ul>
+  )
+}
+
 function Keys({ view, run, onTest }: { view: SettingsView; run: Run; onTest: () => void }) {
   const [value, setValue] = useState('')
   const provider = view.providers.find((entry) => entry.id === view.settings.provider)!
+  const { name } = provider.credential
 
   async function save(event: FormEvent) {
     event.preventDefault()
-    if (await run(() => api('PUT', `/api/settings/keys/${provider.id}`, { key: value }), 'The key is saved.')) setValue('')
+    if (await run(() => api('PUT', `/api/settings/keys/${provider.id}`, { key: value }), `The ${name} is saved.`)) setValue('')
   }
 
   return (
-    <Section title={`${provider.name} API key`}>
+    <Section title={`${provider.name} ${name}`}>
       <p className="hint">
-        {provider.key.set ? `A key ending in ${provider.key.last4} is saved. It cannot be shown again.` : 'Voice control is not set up: no key is saved.'}
+        {provider.key.set ? `The saved ${name} ends in ${provider.key.last4}. It cannot be shown again.` : `Voice control is not set up: no ${name} is saved.`}
       </p>
+      <p className="hint"><CredentialSource provider={provider} /></p>
       <form className="actions" onSubmit={save}>
         <label className="field">
-          <span>{provider.key.set ? 'Replace the key' : 'API key'}</span>
+          <span>{provider.key.set ? `Replace the ${name}` : capitalize(name)}</span>
           <input type="password" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
         </label>
-        <button type="submit" className="button button-primary" disabled={!value}>Save key</button>
+        <button type="submit" className="button button-primary" disabled={!value}>Save {name}</button>
       </form>
       {provider.key.set && (
         <div className="actions">
-          <button type="button" className="button button-secondary" onClick={onTest}>Test key</button>
-          <button type="button" className="button button-danger" onClick={() => void run(() => api('DELETE', `/api/settings/keys/${provider.id}`), 'The key is removed.')}>
-            Remove key
+          <button type="button" className="button button-secondary" onClick={onTest}>Test {name}</button>
+          <button type="button" className="button button-danger" onClick={() => void run(() => api('DELETE', `/api/settings/keys/${provider.id}`), `The ${name} is removed.`)}>
+            Remove {name}
           </button>
         </div>
       )}
@@ -191,6 +214,10 @@ function General({ view, run, fieldErrors }: { view: SettingsView; run: Run; fie
           {number('silenceTimeoutSeconds', 'End after silence (seconds)')}
           {number('maxDurationSeconds', 'Longest conversation (seconds)')}
         </div>
+        <SpeechNotes provider={provider} />
+        {provider.id !== view.settings.provider && !provider.key.set && (
+          <p className="hint">After saving, enter the {provider.credential.name} for {provider.name}. <CredentialSource provider={provider} /></p>
+        )}
         <div className="actions"><button type="submit" className="button button-primary">Save</button></div>
       </form>
     </Section>

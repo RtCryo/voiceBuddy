@@ -4,13 +4,16 @@ A provider has a server half and a browser half. No other code knows the provide
 
 1. **Server half**: implement `ProviderAdapter` from
    [types.ts](../server/src/providers/types.ts): models, voices, default prices per million tokens,
-   key test, and opening a session. Errors are `ProviderError` with a message that never holds the key.
+   what it signs in with, key test, and opening a session. Errors are `ProviderError` with a message that never holds the key.
 2. **Browser half**: implement `ProviderConnection` from
    [types.ts](../widget/src/provider/types.ts) and load it on demand in
    [element.ts](../widget/src/element.ts). Translate the provider's events into `state`,
    `userSpeaking`, `toolCalls` (all calls of one response together), `usage`, and `error`.
+   A provider without speech of its own sets `speech: 'browser'` and uses [speech.ts](../widget/src/provider/speech.ts).
 3. **Connection type**: if the provider does not use a WebRTC offer, add its type to `Connection` and
    `Offer` in [types.ts](../shared/types.ts). The key must stay on the server.
+   If voiceBuddy calls the model itself, use `text-turns` and implement `openConversation`; voiceBuddy then
+   streams the answers and records the usage. See [claude.ts](../server/src/providers/claude.ts).
 4. **Register** the adapter in [main.ts](../server/src/main.ts).
 5. **Egress**: add one port and one fixed host to [nginx.conf](../egress/nginx.conf) and point the
    adapter at it. Let the browser reach the provider as the root capability `homebuddy-voice` states.

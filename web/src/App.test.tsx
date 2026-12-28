@@ -12,7 +12,12 @@ const view: SettingsView = {
   },
   providers: [{
     id: 'openai', name: 'OpenAI', models: ['gpt-realtime-2.1-mini'], voices: ['marin'], key: { set: false, last4: null },
+    speech: 'provider', credential: { name: 'API key', instruction: 'Create the key on the OpenAI platform.', url: 'https://platform.openai.com/api-keys' },
     prices: { 'gpt-realtime-2.1-mini': { audioIn: 10, audioCached: 0.3, audioOut: 20, textIn: 0.6, textCached: 0.06, textOut: 2.4 } },
+  }, {
+    id: 'claude', name: 'Claude (Anthropic)', models: ['claude-haiku-5-5'], voices: ['device'], key: { set: false, last4: null },
+    speech: 'browser', credential: { name: 'subscription token', instruction: 'Run "claude setup-token".', url: 'https://code.claude.com/docs/en/authentication' },
+    prices: { 'claude-haiku-5-5': { audioIn: 0, audioCached: 0, audioOut: 0, textIn: 0.1, textCached: 0.01, textOut: 0.5 } },
   }],
   products: [{ name: 'calendarbuddy', enabled: true, reachable: false }],
 }
@@ -61,7 +66,7 @@ describe('settings web service', () => {
 
   it('shows status, costs, and who changed the settings, without accessibility violations', async () => {
     await signedIn()
-    expect(screen.getByText('Voice control is not set up: no key is saved.')).toBeTruthy()
+    expect(screen.getByText('Voice control is not set up: no API key is saved.')).toBeTruthy()
     expect(screen.getByText(/Last changed by ada@example.test/)).toBeTruthy()
     expect(screen.getByText('Not reachable')).toBeTruthy()
     expect(await violations()).toEqual([])
@@ -83,10 +88,25 @@ describe('settings web service', () => {
     await signedIn()
     const field = screen.getByLabelText<HTMLInputElement>('API key')
     fireEvent.change(field, { target: { value: 'sk-test-wxyz' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save key' }))
-    await screen.findByText(/A key ending in wxyz/)
-    expect(screen.getByLabelText<HTMLInputElement>('Replace the key').value).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Save API key' }))
+    await screen.findByText(/The saved API key ends in wxyz/)
+    expect(screen.getByLabelText<HTMLInputElement>('Replace the API key').value).toBe('')
     expect(document.body.textContent).not.toContain('sk-test')
+  })
+
+  it('explains what Claude needs before the settings are saved', async () => {
+    routes['PUT /api/settings'] = (body) => [200, { ...view, settings: { ...body as SettingsView['settings'], version: 4 } }]
+    await signedIn()
+    expect(screen.queryByText(/may send the audio to its manufacturer/)).toBeNull()
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'claude' } })
+    expect(screen.getByText(/may send the audio to its manufacturer/)).toBeTruthy()
+    expect(screen.getByText(/only the language of the browser is recognized/)).toBeTruthy()
+    expect(screen.getByText(/Run "claude setup-token"/)).toBeTruthy()
+    expect(await violations()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Claude (Anthropic) subscription token')
+    expect(requests.at(-1)!.body).toMatchObject({ provider: 'claude', model: 'claude-haiku-5-5', voice: 'device' })
+    expect(screen.getByLabelText('Subscription token')).toBeTruthy()
   })
 
   it('marks the invalid field', async () => {

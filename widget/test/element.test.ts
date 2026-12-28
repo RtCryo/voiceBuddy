@@ -82,6 +82,20 @@ describe('<homebuddy-voice>', () => {
     expect(view.find('.talk').getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('names the browser\'s speech recognition in the notice for Claude, also after consent to another provider', async () => {
+    const world = fakes()
+    world.api.config.mockResolvedValue({ ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'browser' })
+    const { consent: _, ...deps } = world.deps
+    localStorage.setItem('homebuddy-voice-consent:openai', 'yes')
+    const view = await mount({ ...world, deps } as never)
+    await view.press()
+    expect(view.find('.notice').textContent).toContain('your browser turns your speech into text and may send the audio to its manufacturer')
+    expect(view.find('.notice').textContent).toContain('sent to Claude (Anthropic)')
+    await view.press('.notice .primary')
+    expect(localStorage.getItem('homebuddy-voice-consent:claude')).toBe('yes')
+    localStorage.clear()
+  })
+
   it('asks in a dialog with Cancel focused and cancels on Escape', async () => {
     const world = fakes()
     world.api.toolCalls.mockResolvedValue(answer({ confirmation }))

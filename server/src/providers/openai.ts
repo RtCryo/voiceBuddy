@@ -72,6 +72,10 @@ export function openAiProvider(fetch: Fetch): ProviderAdapter {
     id: 'openai',
     name: 'OpenAI',
     connectionType: 'webrtc-sdp',
+    speech: 'provider',
+    credential: {
+      name: 'API key', instruction: 'Create the key on the OpenAI platform.', url: 'https://platform.openai.com/api-keys',
+    },
     models: () => ['gpt-realtime-2.1-mini', 'gpt-realtime-2.1'],
     voices: () => ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'],
     defaultPrices: () => ({

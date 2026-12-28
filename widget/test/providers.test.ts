@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
+import { claudeConnection } from '../src/provider/claude.ts'
 import type { Connection, Offer } from '../../shared/types.ts'
 import { openAiConnection } from '../src/provider/openai.ts'
 import { simulatedConnection } from '../src/provider/simulated.ts'
 import type { ConnectionEvents, ProviderConnection } from '../src/provider/types.ts'
+import { fakeSpeech } from './support.ts'
 
 const events = () => ({
-  state: vi.fn(), userSpeaking: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), error: vi.fn(),
+  state: vi.fn(), userSpeaking: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
 }) satisfies ConnectionEvents
 
 function fakePeer() {
@@ -28,6 +30,7 @@ const media = { getAudioTracks: () => [{}], getTracks: () => [] } as unknown as 
 
 describe.each<[string, (events: ConnectionEvents) => ProviderConnection, Connection]>([
   ['openai', (handlers) => openAiConnection(handlers, () => fakePeer().peer as never), { type: 'webrtc-sdp', sdp: 'v=0 answer' }],
+  ['claude', (handlers) => claudeConnection(handlers, { language: 'de', turn: vi.fn() }, fakeSpeech().env), { type: 'text-turns' }],
   ['simulated', simulatedConnection, { type: 'simulated-token', token: 't' }],
 ])('browser contract: %s', (_name, create, connection) => {
   it('connects with an offer of its type and closes quietly', async () => {

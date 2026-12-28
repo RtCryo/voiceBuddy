@@ -42,8 +42,31 @@ export type Usage = {
 export type Connection =
   | { type: 'webrtc-sdp'; sdp: string }
   | { type: 'simulated-token'; token: string }
+  | { type: 'text-turns' }
 
-export type Offer = { type: 'webrtc-sdp'; sdp: string } | { type: 'simulated-token' }
+/** `language` is the language the browser recognizes, as a BCP 47 tag such as `de-DE`. */
+export type Offer =
+  | { type: 'webrtc-sdp'; sdp: string }
+  | { type: 'simulated-token' }
+  | { type: 'text-turns'; language: string }
+
+/** What the widget sends to a provider whose model voiceBuddy calls. */
+export type TurnInput =
+  | { type: 'text'; text: string }
+  | { type: 'result'; callId: string; output: unknown }
+  /** Something that happened on screen. */
+  | { type: 'note'; text: string }
+
+export type TurnEvent =
+  | { type: 'text'; text: string }
+  | { type: 'done'; calls: ToolCall[]; limitReached: boolean }
+  | { type: 'error'; message: string }
+
+/** Whether the provider hears and speaks itself or relies on the speech functions of the browser. */
+export type Speech = 'provider' | 'browser'
+
+/** What a provider signs in with, and how to get it. */
+export type Credential = { name: string; instruction: string; url: string }
 
 export type VoiceConfig = {
   enabled: boolean
@@ -51,6 +74,9 @@ export type VoiceConfig = {
   limitReached: boolean
   provider: string
   providerName: string
+  speech: Speech
+  /** `auto` or a language code. */
+  language: string
   silenceTimeoutSeconds: number
   maxDurationSeconds: number
 }
@@ -102,6 +128,8 @@ export type SettingsView = {
     name: string
     models: string[]
     voices: string[]
+    speech: Speech
+    credential: Credential
     key: { set: boolean; last4: string | null }
     prices: Record<string, Price>
   }[]

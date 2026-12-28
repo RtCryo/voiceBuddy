@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest, LogController } from 'fastify'
-import type { PageAction, SessionRequest, SettingsView, ToolCall, VoiceConfig } from '../../shared/types.ts'
+import type {
+  PageAction, SessionRequest, SettingsView, ToolCall, TurnEvent, TurnInput, Usage, VoiceConfig,
+} from '../../shared/types.ts'
 import type { Account, Verify } from './auth.ts'
 import { type Conversation, Conversations, RESERVED_TOOLS } from './conversations.ts'
 import type { Database } from './db.ts'
@@ -31,6 +33,8 @@ export type Dependencies = {
 
 const END_REASONS = ['button', 'requested', 'silence', 'duration', 'hidden', 'signed_out', 'limit', 'connection', 'error']
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/
+const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/
+const MAX_WORDS = 8000
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -38,12 +42,21 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 function sessionRequest(body: unknown): SessionRequest | null {
   if (!isObject(body) || typeof body.product !== 'string' || body.contract !== 1 || !isObject(body.offer)) return null
   const offer = body.offer
-  if (!(offer.type === 'simulated-token' || (offer.type === 'webrtc-sdp' && typeof offer.sdp === 'string'))) return null
+  if (!(offer.type === 'simulated-token' || (offer.type === 'webrtc-sdp' && typeof offer.sdp === 'string')
+    || (offer.type === 'text-turns' && typeof offer.language === 'string' && LANGUAGE_TAG.test(offer.language)))) return null
   const actions = (body.pageActions ?? []) as PageAction[]
   const valid = Array.isArray(actions) && actions.length <= 10 && actions.every((action) => isObject(action)
     && typeof action.name === 'string' && TOOL_NAME.test(action.name) && !action.name.includes('__') && !RESERVED_TOOLS.includes(action.name)
     && typeof action.description === 'string' && isObject(action.parameters))
   return valid ? body as SessionRequest : null
+}
+
+function turnInput(value: unknown): TurnInput[] | null {
+  const valid = Array.isArray(value) && value.length > 0 && value.length <= 50 && value.every((entry: unknown) => isObject(entry)
+    && (entry.type === 'result' ? typeof entry.callId === 'string'
+      : (entry.type === 'text' || entry.type === 'note') && typeof entry.text === 'string'
+        && entry.text.trim() !== '' && entry.text.length <= MAX_WORDS))
+  return valid ? value as TurnInput[] : null
 }
 
 export function buildApp(dependencies: Dependencies) {
@@ -99,6 +112,8 @@ export function buildApp(dependencies: Dependencies) {
   const body = (request: FastifyRequest) => (isObject(request.body) ? request.body : {})
   const notFound = (reply: FastifyReply) => reply.code(404).send({ message: 'Not found' })
 
+  app.addHook('onClose', async () => conversations.forgetAll())
+
   app.get('/healthz', async () => ({ status: 'ok' }))
 
   // Voice API, used by the widget through each product's /voice/ proxy.
@@ -111,6 +126,8 @@ export function buildApp(dependencies: Dependencies) {
       limitReached: usage.limitReached(current.timeZone, current.dailyLimitUsd),
       provider: current.provider,
       providerName: settings.provider(current.provider)?.name ?? current.provider,
+      speech: settings.provider(current.provider)?.speech ?? 'provider',
+      language: current.language,
       silenceTimeoutSeconds: current.silenceTimeoutSeconds,
       maxDurationSeconds: current.maxDurationSeconds,
     }
@@ -134,18 +151,25 @@ export function buildApp(dependencies: Dependencies) {
       pageActions: input.pageActions ?? [],
     }, token)
     const started = performance.now()
+    // The browser recognizes one language, so the answer uses the same one.
+    const language = current.language === 'auto' && input.offer.type === 'text-turns' ? input.offer.language : current.language
     let connection
     try {
-      connection = await provider.openSession({
+      const config = {
         model: current.model,
         voice: current.voice,
         instructions: instructions({
-          language: current.language, context: conversations.contexts(conversation),
+          language, context: conversations.contexts(conversation),
           unavailable: conversation.unavailable, page: input.page,
         }),
         tools: conversations.tools(conversation),
         safetyId: box.accountHash(account.id),
-      }, input.offer, key)
+        language,
+      }
+      connection = await provider.openSession(config, input.offer, key)
+      const text = provider.openConversation?.(config, key)
+      // One minute more than the longest conversation, for pages that disappear without a word.
+      if (text) conversations.keepText(conversation, text, current.maxDurationSeconds + 60)
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error
       metrics.providerErrors.inc({ provider: provider.id })
@@ -181,20 +205,82 @@ export function buildApp(dependencies: Dependencies) {
     return result ?? notFound(reply)
   }))
 
+  const limitReached = () => {
+    const current = settings.get()
+    return usage.limitReached(current.timeZone, current.dailyLimitUsd)
+  }
+
+  function recordUsage(conversation: Conversation, seq: number, tokens: Usage) {
+    const provider = settings.provider(conversation.provider)!
+    const price = settings.prices(provider)[conversation.model]!
+    const amount = usage.record(conversation.id, seq, tokens, price, settings.get().timeZone)
+    if (amount === 0) return
+    metrics.cost.inc({ provider: provider.id, product: conversation.product }, amount)
+    for (const [kind, count] of Object.entries(tokens)) metrics.tokens.inc({ provider: provider.id, kind }, count)
+  }
+
+  app.post('/voice/api/sessions/:id/turns', inConversation(async (request, reply, conversation) => {
+    if (!conversation.textTurns)
+      return reply.code(409).send({ code: 'no_turns', message: 'This provider answers in the browser.' })
+    const input = turnInput(body(request).input)
+    if (!input) return reply.code(400).send({ message: 'Invalid turn.' })
+
+    // One turn at a time: a new one stops the one that is still running.
+    const previous = conversation.turn
+    const controller = new AbortController()
+    const finished = Promise.withResolvers<void>()
+    conversation.turn = { controller, done: finished.promise }
+    const gone = () => { if (!reply.raw.writableFinished) controller.abort() }
+    reply.raw.on('close', gone)
+    try {
+      previous?.controller.abort()
+      await previous?.done
+      const { text } = conversation
+      if (!text) return notFound(reply)
+      const onlyResults = input.every((entry) => entry.type === 'result' && text.outstanding.has(entry.callId))
+      if (!onlyResults && limitReached())
+        return reply.code(409).send({ code: 'limit_reached', message: 'The daily spending limit is used up.' })
+      // Nothing was accepted yet, so the widget sends its input again.
+      if (controller.signal.aborted) return reply.code(409).send({ code: 'replaced', message: 'A newer turn has started.' })
+
+      reply.hijack()
+      reply.raw.writeHead(200, {
+        'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store',
+        // The products' nginx would otherwise hold the answer back.
+        'X-Accel-Buffering': 'no',
+      })
+      reply.raw.flushHeaders()
+      const send = (event: TurnEvent) => { if (!reply.raw.destroyed) reply.raw.write(`data: ${JSON.stringify(event)}\n\n`) }
+      const calls: ToolCall[] = []
+      try {
+        for await (const output of text.respond(input, conversations.tools(conversation), controller.signal)) {
+          if (output.type === 'text') send(output)
+          else if (output.type === 'usage') recordUsage(conversation, ++conversation.turns, output.usage)
+          else calls.push(...output.calls)
+        }
+        if (!controller.signal.aborted) send({ type: 'done', calls, limitReached: limitReached() })
+      } catch (error) {
+        metrics.providerErrors.inc({ provider: conversation.provider })
+        if (!(error instanceof ProviderError)) request.log.error({ trace: traceId(), error: (error as Error).name }, 'turn failed')
+        send({ type: 'error', message: error instanceof ProviderError ? error.message : 'Something went wrong.' })
+        conversations.forget(conversation)
+      }
+      reply.raw.end()
+    } finally {
+      reply.raw.off('close', gone)
+      if (conversation.turn?.controller === controller) conversation.turn = undefined
+      finished.resolve()
+    }
+  }))
+
   app.post('/voice/api/sessions/:id/usage', inConversation(async (request, reply, conversation) => {
     const seq = body(request).seq
     const tokens = parseUsage(body(request).usage)
     if (!tokens || !Number.isInteger(seq) || (seq as number) < 0 || (seq as number) > 10_000)
       return reply.code(400).send({ message: 'Invalid usage report.' })
-    const current = settings.get()
-    const provider = settings.provider(conversation.provider)!
-    const price = settings.prices(provider)[conversation.model]!
-    const amount = usage.record(conversation.id, seq as number, tokens, price, current.timeZone)
-    if (amount > 0) {
-      metrics.cost.inc({ provider: provider.id, product: conversation.product }, amount)
-      for (const [kind, count] of Object.entries(tokens)) metrics.tokens.inc({ provider: provider.id, kind }, count)
-    }
-    return { limitReached: usage.limitReached(current.timeZone, current.dailyLimitUsd) }
+    if (conversation.textTurns) return reply.code(409).send({ code: 'measured', message: 'The usage is measured by voiceBuddy.' })
+    recordUsage(conversation, seq as number, tokens)
+    return { limitReached: limitReached() }
   }))
 
   app.post('/voice/api/sessions/:id/end', inConversation(async (request, reply, conversation) => {
@@ -206,6 +292,7 @@ export function buildApp(dependencies: Dependencies) {
     }
     // Usage of the last response may still arrive, so the conversation only loses its pending actions.
     conversation.pending = undefined
+    conversations.forget(conversation)
     return {}
   }))
 
@@ -218,6 +305,8 @@ export function buildApp(dependencies: Dependencies) {
       name: provider.name,
       models: provider.models(),
       voices: provider.voices(),
+      speech: provider.speech,
+      credential: provider.credential,
       key: settings.keyStatus(provider.id),
       prices: settings.prices(provider),
     })),
@@ -252,10 +341,10 @@ export function buildApp(dependencies: Dependencies) {
     const current = settings.get()
     const provider = settings.provider(current.provider)!
     const key = settings.key(provider.id)
-    if (!key) return { ok: false, message: 'No API key is saved.' }
+    if (!key) return { ok: false, message: `No ${provider.credential.name} is saved.` }
     try {
       await provider.testKey(key, current.model)
-      return { ok: true, message: `${provider.name} accepts the key and the model ${current.model}.` }
+      return { ok: true, message: `${provider.name} accepts the ${provider.credential.name} and the model ${current.model}.` }
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error
       metrics.providerErrors.inc({ provider: provider.id })

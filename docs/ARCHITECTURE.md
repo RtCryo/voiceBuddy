@@ -6,12 +6,19 @@ about a product comes from the product's MCP endpoint and from what the embeddin
 ```text
 browser ── product UI /voice/ ──► voicebuddy-app ──MCP──► product API /mcp
    │                                    │  └── /api/auth/ ──► authBuddy
-   │                                    └──► voicebuddy-egress ──► api.openai.com (opens the session)
-   └────────────── audio and events (WebRTC) ──────────────► provider
+   │                                    ├──► voicebuddy-egress ──► api.openai.com (opens the session)
+   │                                    └── claude -p ──► voicebuddy-egress ──► api.anthropic.com (text turns)
+   └────────────── audio and events (WebRTC) ──────────────► OpenAI
 ```
 
-The browser sends audio straight to the provider. voiceBuddy sends the offer with the key and the
+With OpenAI, the browser sends audio straight to the provider. voiceBuddy sends the offer with the key and the
 session configuration, so the browser never sees the key.
+
+Claude works with text. The browser recognizes speech and speaks the answers; the widget sends each turn
+to `POST /voice/api/sessions/{id}/turns`, and voiceBuddy passes it to one Claude Code process per
+conversation, signed in with the owner's subscription token. Claude Code sees the tools of the
+conversation through an MCP endpoint on the loopback interface and has no others. Its requests wait there
+until the widget has run the calls the usual way and sent the results with the next turn.
 
 ## Code
 
@@ -29,14 +36,15 @@ Node runs the server's TypeScript directly, so there is no server build.
 
 | Container | Memory | Networks |
 |---|---|---|
-| `voicebuddy-app` | 192 MiB | `homebuddy-edge`, `voicebuddy-identity`, `voicebuddy-embed`, `voicebuddy-metrics`, `calendarbuddy-voice`, `voicebuddy-backend` |
+| `voicebuddy-app` | 768 MiB, for up to three Claude Code processes | `homebuddy-edge`, `voicebuddy-identity`, `voicebuddy-embed`, `voicebuddy-metrics`, `calendarbuddy-voice`, `voicebuddy-backend` |
 | `voicebuddy-egress` | 32 MiB | `voicebuddy-backend`, `voicebuddy-egress` |
 
 `voicebuddy-backend` is internal; `voicebuddy-egress` is the only network with a way out. The shared
 networks are created by the root bootstrap. No port is published on the host.
 
-The relay forwards port 8443 to `api.openai.com:443` without terminating TLS. The application
-verifies the certificate of `api.openai.com` through it, so the relay sees no content and a request
+The relay forwards port 8443 to `api.openai.com:443` and port 8444 to `api.anthropic.com:443` without
+terminating TLS. It reads the server name of the TLS greeting and closes connections with any other name. Claude Code reaches it through a proxy on the loopback interface that refuses every other
+host. The certificates are verified inside `voicebuddy-app`, so the relay sees no content and a request
 cannot be redirected to another host.
 
 ## Ports
@@ -45,22 +53,26 @@ cannot be redirected to another host.
 |---|---|---|
 | 8080 | UI, widget, `/voice/api/`, `/api/`, `/healthz` | Traefik, product UIs |
 | 8081 | `/metrics` | Prometheus only |
-| 8443 (relay) | TLS to the provider | `voicebuddy-app` |
+| 8443 (relay) | TLS to OpenAI | `voicebuddy-app` |
+| 8444 (relay) | TLS to Anthropic | `voicebuddy-app` |
 
 ## Data
 
-SQLite in the volume `voicebuddy-data`: settings, provider keys (AES-256-GCM, key derived from
+SQLite in the volume `voicebuddy-data`: settings, provider keys and tokens (AES-256-GCM, key derived from
 `VOICEBUDDY_SECRETS_KEY`), prices, product switches, sessions, and token counts with estimated cost.
 Usage older than 13 months is deleted. No audio, transcripts, tool arguments, tool results, or tokens
 are stored or logged. Open conversations and pending confirmations are held in memory only, so a
-restart ends them.
+restart ends them. The words of a Claude conversation exist only in the memory of its process, which ends
+with the conversation or one minute after the maximum duration.
 
 ## A conversation
 
-1. The widget asks `GET /voice/api/config`, shows the first-use notice, and opens the microphone.
+1. The widget asks `GET /voice/api/config`, shows the first-use notice, and opens the microphone. For Claude
+   the browser's speech recognition opens it.
 2. `POST /voice/api/sessions` loads the current product's tools and context over MCP and opens the
    provider session with the user's settings.
 3. The provider asks for tool calls; the widget posts them; voiceBuddy calls the product with the
    user's token. Tools that delete or widely change declare a preview tool: voiceBuddy calls the
    preview, holds the bound arguments, and runs the real tool only when the user presses Confirm.
-4. The widget reports token usage after each response and the end of the conversation.
+4. The widget reports token usage after each response and the end of the conversation. For Claude,
+   voiceBuddy records the usage itself.

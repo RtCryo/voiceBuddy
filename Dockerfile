@@ -8,8 +8,13 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
+# Claude Code answers for the provider Claude; it needs bash on Alpine.
+FROM node:26-alpine AS runtime
+ARG CLAUDE_CODE_VERSION=2.1.353
+RUN apk add --no-cache bash && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
+
 # Node runs the TypeScript sources of the server directly, so there is no server build.
-FROM node:26-alpine
+FROM runtime
 WORKDIR /app
 ENV NODE_ENV=production VOICEBUDDY_DB=/data/voicebuddy.sqlite
 COPY package.json package-lock.json ./
