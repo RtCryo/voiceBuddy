@@ -1,0 +1,31 @@
+# usage-limits Specification
+
+## Purpose
+Defines how usage is recorded, priced, limited, and deleted.
+
+## Requirements
+
+### Requirement: Usage is recorded and priced
+The widget SHALL report usage after every response with a sequence number to `POST /voice/api/sessions/{id}/usage`. voiceBuddy SHALL check ownership and plausible size, ignore duplicates, price the tokens with the current prices, and store account, product, provider, model, start, duration, tokens by kind, and cost. No content SHALL be stored.
+
+#### Scenario: Duplicate report
+- **WHEN** the same sequence number arrives twice
+- **THEN** the cost is counted once
+
+#### Scenario: Price changed
+- **WHEN** a price is changed
+- **THEN** later usage uses it and recorded costs stay
+
+### Requirement: The daily limit is enforced
+The day SHALL be computed in the configured time zone. When its cost reaches the limit, a usage answer SHALL say so, further tool calls of running conversations SHALL still finish, and new sessions SHALL be refused.
+
+#### Scenario: Reached during a conversation
+- **WHEN** a report raises today's cost to the limit
+- **THEN** the answer says that the limit is reached
+
+### Requirement: Old usage is deleted
+voiceBuddy SHALL delete usage records older than 13 months at startup and once a day.
+
+#### Scenario: Retention
+- **WHEN** a record is 14 months old at cleanup time
+- **THEN** it is deleted

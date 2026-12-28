@@ -2,7 +2,7 @@
 
 ## Why
 
-The root change [`add-homebuddy-voice`](../../../../openspec/changes/add-homebuddy-voice/proposal.md) gives homeBuddy voice control. It needs one new service that owns the voice framework, the provider connection, the settings, and the client that runs the assistant's actions against the products. This change builds that service.
+The root change [`add-homebuddy-voice`](../../../../../openspec/changes/add-homebuddy-voice/proposal.md) gives homeBuddy voice control. It needs one new service that owns the voice framework, the provider connection, the settings, and the client that runs the assistant's actions against the products. This change builds that service.
 
 ## What Changes
 
