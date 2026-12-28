@@ -203,6 +203,8 @@ The owner tried it again in calendarBuddy, in Russian, with the version that log
 - **Sonnet 5.6:** works. An answer cost about 14 times as much as with Haiku at API prices, for different commands. Speed and quality were not measured.
 - **Memory:** the peak was 527 MiB of 768 MiB, one conversation at a time. Afterwards 506 MiB were in use, of which 422 MiB were file cache that the system can take back and 68 MiB were memory of the processes. No Claude process remained, and the limit was never hit.
 
+**After the longer waits:** the owner checked the new version once. voiceBuddy's records show one conversation of 25 s with two answers and one tool call, ended because the page was hidden, and no failure. This does not show that the waits work: whether an outage happened at all is not recorded, because a retry that succeeds leaves no trace.
+
 **Still open from task 6.2:** the daily limit and memory with three conversations at the same time. The records show neither. A deletion of three appointments cannot be confirmed from them.
 
 ## Open Questions
