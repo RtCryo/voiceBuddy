@@ -40,7 +40,7 @@ None.
 
 ## Impact
 
-- **Contract:** the root change [`add-claude-voice-provider`](../../../../../openspec/changes/add-claude-voice-provider/proposal.md) changes `homebuddy-voice` and `homebuddy-container-hardening`, which today allow only OpenAI.
+- **Contract:** the root change [`add-claude-voice-provider`](../../../../../openspec/changes/archive/2026-12-28-add-claude-voice-provider/proposal.md) changes `homebuddy-voice` and `homebuddy-container-hardening`, which today allow only OpenAI.
 - **Code:** `server/` (adapter, loopback bridge, turns, usage), `widget/` (browser half, notice, checks), `web/` (notes), `shared/types.ts`, `egress/nginx.conf`, `docker-compose.yml`, CI relay check, and documentation. No database migration.
 - **Image:** Claude Code (npm package `@anthropic-ai/claude-code`, pinned) and `bash`, about 480 MB more on disk and 160 MB more to download. The memory limit rises from 192 MiB to 768 MiB for up to three processes.
 - **Owner:** creates a token with `claude setup-token` and enters it in the settings; it is valid for one year.
