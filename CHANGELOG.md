@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/RtCryo/voiceBuddy/compare/v1.1.0...v1.2.0) (2026-12-28)
+
+
+### Features
+
+* choose the browser's voice for Claude ([#7](https://github.com/RtCryo/voiceBuddy/issues/7)) ([ca7beb2](https://github.com/RtCryo/voiceBuddy/commit/ca7beb28d0457500df31ccd61bfdec837c30fa44))
+
 ## [1.1.0](https://github.com/RtCryo/voiceBuddy/compare/v1.0.0...v1.1.0) (2026-12-28)
 
 
