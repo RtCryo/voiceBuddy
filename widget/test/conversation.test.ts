@@ -88,6 +88,40 @@ describe('starting', () => {
   })
 })
 
+describe('starting with the browser\'s speech functions', () => {
+  const claude = { ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'browser' as const, language: 'de' }
+
+  it('leaves the microphone to the provider and unlocks the voice with the press', async () => {
+    const test = setup()
+    test.api.config.mockResolvedValue(claude)
+    test.controller.prepare(claude)
+    const press = test.controller.press()
+    expect(test.deps.speech.unlock).toHaveBeenCalledOnce()
+    await press
+    expect(test.controller.view.state).toBe('listening')
+    expect(test.deps.getMedia).not.toHaveBeenCalled()
+    expect(test.deps.connect).toHaveBeenCalledWith('claude', expect.anything(), expect.objectContaining({ language: 'de' }))
+  })
+
+  it('refuses a browser without them before notice, microphone, and session', async () => {
+    const test = setup()
+    test.world.withoutConsent()
+    test.api.config.mockResolvedValue(claude)
+    test.deps.speech.supported.mockReturnValue(false)
+    await test.start()
+    expect(test.controller.view).toMatchObject({ state: 'error', message: expect.stringContaining('cannot be used with Claude (Anthropic)') })
+    expect(test.deps.connect).not.toHaveBeenCalled()
+    expect(test.api.openSession).not.toHaveBeenCalled()
+  })
+
+  it('does not touch the browser\'s voice for a provider that speaks itself', async () => {
+    const test = setup()
+    test.controller.prepare(config)
+    await test.start()
+    expect(test.deps.speech.unlock).not.toHaveBeenCalled()
+  })
+})
+
 describe('ending', () => {
   it('ends on a second press and reports it', async () => {
     const test = setup()
@@ -137,10 +171,27 @@ describe('ending', () => {
 
     const lost = setup()
     await lost.start()
-    lost.connection.events.error()
+    lost.connection.events.error('connection-lost')
     await flush()
+    expect(lost.api.end).toHaveBeenCalledWith('s1', 0, 'connection', 'connection-lost')
     expect(lost.controller.view).toMatchObject({ state: 'error', message: 'The connection was lost.' })
     lost.released()
+  })
+
+  it('shows the reason that the provider names, and ends at a limit measured by voiceBuddy', async () => {
+    const failed = setup()
+    await failed.start()
+    failed.connection.events.error('turn-failed', 'Claude is overloaded.')
+    await flush()
+    expect(failed.controller.view).toMatchObject({ state: 'error', message: 'Claude is overloaded.' })
+    expect(failed.api.end).toHaveBeenCalledWith('s1', 0, 'error', 'turn-failed')
+    failed.released()
+
+    const limited = setup()
+    await limited.start()
+    limited.connection.events.limit()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(limited.controller.view.message).toBe('The daily spending limit is used up.')
   })
 
   it('ends when the assistant is asked to stop', async () => {
@@ -180,6 +231,17 @@ describe('tool calls', () => {
 })
 
 describe('confirmation', () => {
+  it('reports the end without waiting for the cancellation, as a closing page needs', async () => {
+    const test = setup()
+    test.api.toolCalls.mockResolvedValueOnce(answer({ confirmation }))
+    test.api.confirm.mockReturnValueOnce(new Promise(() => {}))
+    await test.start()
+    await test.calls('calendarbuddy__delete_appointment')
+    void test.controller.end('hidden')
+    expect(test.api.confirm).toHaveBeenCalledOnce()
+    expect(test.api.end).toHaveBeenCalledWith('s1', 0, 'hidden')
+  })
+
   const waiting = async () => {
     const test = setup()
     test.api.toolCalls.mockResolvedValueOnce(answer({ confirmation }))

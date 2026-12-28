@@ -11,6 +11,8 @@ export function simulatedProvider(opened: SessionConfig[] = []): ProviderAdapter
     id: 'simulated',
     name: 'Simulated provider',
     connectionType: 'simulated-token',
+    speech: 'provider',
+    credential: { name: 'API key', instruction: 'Any text of at least 8 characters works.', url: '' },
     models: () => ['simulated-1'],
     voices: () => ['plain'],
     defaultPrices: () => ({ 'simulated-1': price }),

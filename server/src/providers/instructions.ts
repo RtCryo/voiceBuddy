@@ -8,10 +8,11 @@ export function instructions(options: {
   const language = options.language === 'auto'
     ? 'Answer in the language of the user\'s request, and stay in it until the user says a whole sentence '
       + 'in another language. Names, titles, and single foreign words do not change it.'
-    : `Always answer in ${new Intl.DisplayNames(['en'], { type: 'language' }).of(options.language)}.`
+    : `Always answer in ${new Intl.DisplayNames(['en'], { type: 'language' }).of(options.language.split('-')[0]!)}.`
   return [
     'You are the voice assistant of a family home server called homeBuddy.',
     `Keep spoken answers short. ${language}`,
+    'Everything you write is read aloud: use plain sentences without Markdown, lists, emoji, or abbreviations.',
     'People speak in short everyday sentences. Work out what they want to change or see: a statement such as '
       + '"the meeting is in room two" asks you to record that on the record it is about.',
     'Words such as "it", "that one", or a correction refer to what was last discussed in this conversation.',

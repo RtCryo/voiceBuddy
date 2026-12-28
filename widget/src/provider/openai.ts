@@ -55,7 +55,7 @@ export function openAiConnection(
       send({ type: 'response.create' })
     }
   }
-  const lost = () => { if (!closed) events.error() }
+  const lost = () => { if (!closed) events.error('connection-lost') }
 
   const receive = (event: ServerEvent) => {
     switch (event.type) {
@@ -81,6 +81,7 @@ export function openAiConnection(
 
   return {
     async connect(media, open) {
+      if (!media) throw new Error('OpenAI needs the microphone')
       peer = createPeer()
       audio = new Audio()
       audio.autoplay = true

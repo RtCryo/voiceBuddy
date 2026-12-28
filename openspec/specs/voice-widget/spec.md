@@ -28,11 +28,15 @@ The widget SHALL show a 56 px button at the bottom right, respecting safe-area i
 - **THEN** the status line says that voice control is not set up and links to the settings web service, and the microphone is not requested
 
 ### Requirement: A first-use notice precedes the microphone
-Before the first conversation on a device, the widget SHALL show which provider receives speech and looked-up data, and SHALL request the microphone and a session only after the user agrees.
+Before the first conversation on a device, the widget SHALL show for the selected provider who receives speech and looked-up data. For a provider that relies on the browser's speech functions, it SHALL say that the browser turns speech into text and may send the audio to its manufacturer, and that the text and the looked-up data go to the provider. It SHALL request the microphone and a session only after the user agrees.
 
 #### Scenario: User declines
 - **WHEN** the user closes the notice without agreeing
 - **THEN** no microphone and no session are requested, and the notice is shown again next time
+
+#### Scenario: Provider changed to Claude
+- **WHEN** a user who agreed to OpenAI starts the first conversation with Claude
+- **THEN** the notice is shown again and names the browser's speech recognition and Claude (Anthropic)
 
 ### Requirement: Conversations end cleanly
 The widget SHALL end the conversation on a second press, when the user asks to stop, after the silence timeout while no confirmation window is open, at the maximum duration, when the page is hidden or closed, when the token disappears, when the daily limit is reported, and when the connection fails. Every end SHALL release the microphone, close the provider connection, discard pending confirmations, and report duration and reason.
@@ -66,3 +70,18 @@ When voiceBuddy returns a pending confirmation, the widget SHALL open a modal di
 #### Scenario: Timeout
 - **WHEN** 60 seconds pass without a decision
 - **THEN** the dialog closes, nothing runs, and the model is told that the actions were discarded
+
+### Requirement: Browsers without speech functions are told so
+Before the notice, the microphone, and a session, the widget SHALL check that the browser offers what the selected provider needs.
+
+#### Scenario: No speech recognition
+- **WHEN** the selected provider relies on the browser's speech functions and the browser has no speech recognition
+- **THEN** the status line says that this browser cannot be used with the selected provider, and neither the microphone nor a session is requested
+
+#### Scenario: Language not available
+- **WHEN** the browser cannot recognize the language or its recognition service cannot be reached
+- **THEN** the conversation ends with a message that names speech recognition as the reason
+
+#### Scenario: Short outage of the recognition service
+- **WHEN** the recognition service cannot be reached for a few seconds during a conversation
+- **THEN** the widget tries again with growing waits, and the conversation goes on once the service answers

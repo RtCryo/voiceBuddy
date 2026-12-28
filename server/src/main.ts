@@ -4,6 +4,7 @@ import { tokenVerifier } from './auth.ts'
 import { openDatabase } from './db.ts'
 import { parseProducts, Products } from './mcp.ts'
 import { createMetrics } from './metrics.ts'
+import { claudeProvider } from './providers/claude.ts'
 import { directFetch, openAiProvider, relayFetch } from './providers/openai.ts'
 import { simulatedProvider } from './providers/simulated.ts'
 import { SecretBox } from './secrets.ts'
@@ -13,6 +14,7 @@ const env = process.env
 const stopTracing = startTracing(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT)
 const metrics = createMetrics()
 const openAi = openAiProvider(env.OPENAI_RELAY ? relayFetch(env.OPENAI_RELAY) : directFetch)
+const claude = claudeProvider({ relay: env.CLAUDE_RELAY, command: env.CLAUDE_COMMAND ? [env.CLAUDE_COMMAND] : undefined })
 
 const { app, usage } = buildApp({
   db: openDatabase(env.VOICEBUDDY_DB ?? 'voicebuddy.sqlite'),
@@ -23,7 +25,7 @@ const { app, usage } = buildApp({
     jwksUri: env.AUTH_JWKS_URI ?? 'http://auth:8080/.well-known/jwks.json',
   }),
   // The simulated provider is for local development without cost only.
-  providers: env.VOICEBUDDY_SIMULATED_PROVIDER === 'true' ? [openAi, simulatedProvider()] : [openAi],
+  providers: env.VOICEBUDDY_SIMULATED_PROVIDER === 'true' ? [openAi, claude, simulatedProvider()] : [openAi, claude],
   products: new Products(parseProducts(env.VOICEBUDDY_PRODUCTS ?? '')),
   metrics,
   authUrl: env.AUTH_URL ?? 'http://auth:8080',

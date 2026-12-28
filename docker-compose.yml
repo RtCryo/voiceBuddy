@@ -31,8 +31,9 @@ services:
     user: "1000:1000"
     tmpfs:
       - /tmp
-    mem_limit: 192m
-    pids_limit: 128
+    # Room for the server and up to three Claude Code processes, one per conversation with Claude.
+    mem_limit: 768m
+    pids_limit: 256
     environment:
       VOICEBUDDY_SECRETS_KEY: ${VOICEBUDDY_SECRETS_KEY:?Set VOICEBUDDY_SECRETS_KEY in .env}
       # The user's token is sent to these addresses only, so they come from this file alone.
@@ -42,6 +43,7 @@ services:
       AUTH_ISSUER: ${AUTH_ISSUER:-homebuddy-auth}
       AUTH_AUDIENCE: voicebuddy
       OPENAI_RELAY: voicebuddy-egress:8443
+      CLAUDE_RELAY: voicebuddy-egress:8444
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://homebuddy-alloy:4318/v1/traces
     volumes:
       - voicebuddy-data:/data

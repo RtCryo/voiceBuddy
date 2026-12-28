@@ -135,7 +135,7 @@ export class SettingsStore {
   setKey(providerId: string, key: unknown, changedBy: string) {
     if (!this.provider(providerId)) throw new SettingsError('provider', 'Unknown provider')
     const value = typeof key === 'string' ? key.trim() : ''
-    if (!/^[\x21-\x7e]{8,500}$/.test(value)) throw new SettingsError('key', 'Enter the API key without spaces')
+    if (!/^[\x21-\x7e]{8,500}$/.test(value)) throw new SettingsError('key', 'Enter the key without spaces')
     const sealed = this.#box.seal(value, providerId)
     this.#db.prepare('INSERT INTO provider_keys (provider, iv, tag, ciphertext, last4) VALUES (?, ?, ?, ?, ?) '
       + 'ON CONFLICT (provider) DO UPDATE SET iv = excluded.iv, tag = excluded.tag, '

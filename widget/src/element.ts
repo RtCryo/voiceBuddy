@@ -1,6 +1,6 @@
 import { type VoiceApi, voiceApi } from './api.ts'
 import { ConversationController, type Dependencies, type Registration, type View } from './conversation.ts'
-import type { ConnectionEvents, ProviderConnection } from './provider/types.ts'
+import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './provider/types.ts'
 import styles from './styles.ts'
 
 export const CONTRACT_VERSION = 1
@@ -14,10 +14,17 @@ const STATUS = { connecting: 'Connecting…', listening: 'Listening', speaking: 
 
 const MICROPHONE = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
 
-async function connectProvider(provider: string, events: ConnectionEvents): Promise<ProviderConnection> {
+async function connectProvider(provider: string, events: ConnectionEvents, options: ConnectionOptions): Promise<ProviderConnection> {
+  if (provider === 'claude') return (await import('./provider/claude.ts')).claudeConnection(events, options)
   if (provider === 'openai') return (await import('./provider/openai.ts')).openAiConnection(events)
   if (provider === 'simulated') return (await import('./provider/simulated.ts')).simulatedConnection(events)
   throw new Error('Unknown provider')
+}
+
+const speech: Dependencies['speech'] = {
+  supported: () => ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window) && 'speechSynthesis' in window,
+  // Safari speaks later only if something was spoken during the press.
+  unlock: () => speechSynthesis.speak(new SpeechSynthesisUtterance('')),
 }
 
 const consent: Dependencies['consent'] = {
@@ -52,6 +59,7 @@ export class HomebuddyVoice extends HTMLElement {
       connect: connectProvider,
       getMedia: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
       consent,
+      speech,
       ...this.overrides,
       api: this.#api,
       render: (view) => this.#render(view),
@@ -94,6 +102,7 @@ export class HomebuddyVoice extends HTMLElement {
         const config = await this.#api!.config()
         signedIn = true
         this.#configured = config.enabled
+        this.#controller!.prepare(config)
         if (config.enabled) this.#show()
       } catch {
         // voiceBuddy is not available: the product shows no button and no error.
@@ -131,7 +140,10 @@ export class HomebuddyVoice extends HTMLElement {
     status.hidden = !message
 
     if (view.state === 'notice') {
-      parts.noticeText.textContent = `When you talk to the assistant, your speech and the data it looks up are sent to ${view.providerName}.`
+      parts.noticeText.textContent = view.browserSpeech
+        ? 'When you talk to the assistant, your browser turns your speech into text and may send the audio to its manufacturer. '
+          + `The text and the data the assistant looks up are sent to ${view.providerName}.`
+        : `When you talk to the assistant, your speech and the data it looks up are sent to ${view.providerName}.`
       open(notice)
     } else close(notice)
 

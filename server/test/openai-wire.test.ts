@@ -18,7 +18,7 @@ describe('OpenAI session request on the wire', () => {
     const provider = openAiProvider((url, init) => directFetch(url.replace('https://api.openai.com', local), init))
     try {
       await provider.openSession(
-        { model: 'gpt-realtime-2.1-mini', voice: 'marin', instructions: 'Hi', tools: [], safetyId: 'id' },
+        { model: 'gpt-realtime-2.1-mini', voice: 'marin', instructions: 'Hi', tools: [], safetyId: 'id', language: 'auto' },
         { type: 'webrtc-sdp', sdp: 'v=0 offer' }, 'test-key')
     } finally {
       server.close()
