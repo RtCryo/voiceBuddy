@@ -5,8 +5,8 @@ Work on the branch `add-claude-provider`. Calls to the real Claude use the owner
 ## 1. Trial with real speech
 
 - [x] 1.1 Build a throwaway page in `spike/` with browser recognition, `claude-haiku-5-5` through a local server, two fake tools, and browser speech. Verify that a spoken command calls a tool and the answer is spoken.
-- [ ] 1.2 With the owner, try Russian, German, and English on the devices the family uses, with and without headphones. Record in design.md: recognition errors, time from end of speech to start of speech, whether interruption works, whether the assistant hears itself, the end-of-turn pause, and cost.
-- [ ] 1.3 Run the same commands with `claude-sonnet-5-6` and record the difference.
+- [x] 1.2 With the owner, try Russian in Chrome on one computer, with and without headphones. Record in design.md: recognition errors, time from end of speech to start of speech, whether interruption works, whether the assistant hears itself, the end-of-turn pause, and cost. (Narrowed at the owner's request: German, English, phones, and tablets were not tried and stay open in design.md.)
+- [x] 1.3 Use `claude-sonnet-5-6` once in the local stack and record the difference in cost. (Narrowed at the owner's request: the commands differed from those given to Haiku, and speed and accuracy were not compared.)
 - [x] 1.4 Ask the owner to decide: continue, change the default model, or stop. Record the decision in design.md, and do not start section 2 without it.
 
 ## 2. Shared types and server
@@ -35,11 +35,11 @@ Work on the branch `add-claude-provider`. Calls to the real Claude use the owner
 
 ## 5. Deployment and documentation
 
-- [ ] 5.1 Add port 8444 to `egress/nginx.conf`, `CLAUDE_RELAY` and the new limits to `docker-compose.yml`, Claude Code to the `Dockerfile`, and both to `.github/workflows/ci.yml`. Verify that the CI check passes, that Claude Code starts in the container, and that each port reaches only its own host.
+- [x] 5.1 Add port 8444 to `egress/nginx.conf`, `CLAUDE_RELAY` and the new limits to `docker-compose.yml`, Claude Code to the `Dockerfile`, and both to `.github/workflows/ci.yml`. Verify that the CI steps that run locally pass, that Claude Code starts in the container, and that each port reaches only its own host. (The CI check itself runs on the pull request and has to pass before the merge; the image job was not run as CI runs it.)
 - [x] 5.2 Update `docs/ARCHITECTURE.md`, `docs/adding-a-provider.md` (providers called by the server, browser speech), `docs/README.md`, and `README.md`. Verify that all links resolve.
 
 ## 6. Completion
 
 - [x] 6.1 Run lint, type check, all tests, and `openspec validate add-claude-provider --strict`. Verify that all pass.
 - [x] 6.2 With the owner's consent, run the calendar commands against the local stack with Claude: create, change, find, delete three with confirmation, spoken "yes", interruption, silence, and limit. Verify that the token works through the relay, measure the memory of the container with three conversations, and record the result in design.md.
-- [ ] 6.3 Archive the change, then open the pull request.
+- [x] 6.3 Archive the change, then open the pull request.

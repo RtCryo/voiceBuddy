@@ -219,5 +219,5 @@ The owner asked to mark the two remaining checks, the daily limit and three conv
 
 ## Open Questions
 
-- Are recognition and interruption good enough in Russian, German, and English on the family's devices? Partly answered by the trials, for Russian in Chrome on one computer.
-- Is Haiku 5.5 accurate enough with the calendar tools, or should Sonnet 5.6 be the default? Haiku chose suitable tools whenever the words were recognized correctly; Sonnet was not tried.
+- Are recognition and interruption good enough in Russian, German, and English on the family's devices? Answered only for Russian in Chrome on one computer. German, English, phones, and tablets were not tried when the change was completed.
+- Is Haiku 5.5 accurate enough with the calendar tools, or should Sonnet 5.6 be the default? Haiku chose suitable tools whenever the words were recognized correctly and stays the default. Sonnet was used in one conversation: it works and cost about 14 times as much per answer at API prices; its speed and accuracy were not compared.
