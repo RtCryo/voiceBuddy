@@ -13,6 +13,10 @@ Before the notice, the microphone, and a session, the widget SHALL check that th
 - **WHEN** the browser cannot recognize the language or its recognition service cannot be reached
 - **THEN** the conversation ends with a message that names speech recognition as the reason
 
+#### Scenario: Short outage of the recognition service
+- **WHEN** the recognition service cannot be reached for a few seconds during a conversation
+- **THEN** the widget tries again with growing waits, and the conversation goes on once the service answers
+
 ## MODIFIED Requirements
 
 ### Requirement: A first-use notice precedes the microphone

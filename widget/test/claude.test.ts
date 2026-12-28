@@ -109,13 +109,34 @@ describe('listening', () => {
   it('names speech recognition when it stays unreachable or lacks the language', async () => {
     const test = await connected()
     const fail = (error: string) => test.speech.recognition.onerror!({ error })
-    for (let count = 0; count < 3; count++) fail('network')
+    for (let count = 0; count < 4; count++) fail('network')
     expect(test.handlers.error).not.toHaveBeenCalled()
     fail('network')
     expect(test.handlers.error).toHaveBeenCalledWith('network', 'Speech recognition of this browser cannot be reached.')
     const other = await connected()
     other.speech.recognition.onerror!({ error: 'language-not-supported' })
     expect(other.handlers.error).toHaveBeenCalledWith('language-not-supported', 'Speech recognition of this browser does not know this language.')
+  })
+
+  it('waits longer after each network error, and starts over once a word is heard', async () => {
+    const test = await connected()
+    const drop = async (wait: number) => {
+      const before = test.speech.starts
+      test.speech.recognition.onerror!({ error: 'network' })
+      test.speech.recognition.onend!()
+      await vi.advanceTimersByTimeAsync(wait - 1)
+      expect(test.speech.starts).toBe(before)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(test.speech.starts).toBe(before + 1)
+    }
+    for (const wait of [500, 1000, 2000, 4000]) await drop(wait)
+    expect(test.handlers.error).not.toHaveBeenCalled()
+    test.speech.hear('hallo du')
+    await drop(500)
+    // Recognition that ends without an error starts again at once.
+    test.speech.recognition.onend!()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(test.speech.starts).toBe(7)
   })
 
   it('treats words after a short pause as a continuation', async () => {

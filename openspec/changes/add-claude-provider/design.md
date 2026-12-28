@@ -89,7 +89,7 @@ Recognition and speech output run in the browser, so the server cannot see why t
 - **On-device recognition:** used when `available()` reports the language as installed. Nothing is downloaded without being asked.
 - **Microphone:** recognition opens it itself. A provider therefore states whether the controller calls `getUserMedia`; for Claude it does not, because two users of the microphone conflict on some phones. Recognition starts before the session is opened, so a denied microphone opens no session.
 - **End of a turn:** 800 ms without new words, without waiting for the final result. The second trial showed that 600 ms split sentences.
-- **Errors:** recognition starts again after a `network` error; the fourth in a row ends the conversation.
+- **Errors:** recognition starts again after a `network` error, after 0.5, 1, 2, and 4 seconds; the fifth error without a recognized word in between ends the conversation. The second trial in the local stack showed that four quick attempts did not bridge an outage.
 - **Speaking:** `speechSynthesis`, sentence by sentence while text arrives. It is unlocked with an empty utterance in the button press, which Safari needs. A voice with `localService` is preferred, so that answers do not go to another company.
 - **Interruption and echo:** recognition stays on while speaking. Recognized words that match the sentence being spoken are dropped; other words stop speech and abort the turn. A lone word is mostly noise and is ignored, unless it is a stop word such as "stop", "warte", or "стоп". A stop word alone sends no turn. The next turn starts with a note naming the last sentence spoken.
 - **Words during a tool call** wait and are sent with the results.
@@ -112,7 +112,7 @@ nginx gets `listen 8444` and a `$server_port` map entry for `api.anthropic.com`;
 - [The subscription's limits are shared with the owner's other work] → A reached limit is named; OpenAI remains available.
 - [Other people use the assistant on the owner's subscription] → The settings page and README say that it is for personal use. voiceBuddy cannot tell who speaks.
 - [The token expires after a year] → The message for a rejected token names the command for a new one.
-- [Memory of the processes] → At most three. Measured on 2026-12-28 in the container with a rejected token: the peak with three processes was 184 MiB, so the limit is 768 MiB. With a valid token and one conversation at a time the peak was 228 MiB. Three conversations with a valid token are measured in task 6.2.
+- [Memory of the processes] → At most three. Measured on 2026-12-28 in the container with a rejected token: the peak with three processes was 184 MiB, so the limit is 768 MiB. With a valid token and one conversation at a time the peak was 527 MiB, mostly file cache. Three conversations with a valid token are measured in task 6.2.
 - [Providers sit behind shared content networks] → The check on 2026-12-28 showed that the relay with a fixed host alone also reached other sites of the same network when the client named them. The relay therefore reads the server name (`ssl_preread`) and closes every connection whose name is not the host of the port.
 - [The subscription has its own privacy settings, such as use for training] → Named in the README; the owner controls them at claude.ai.
 
@@ -183,7 +183,27 @@ The built image ran in the owner's local stack with a token from `claude setup-t
 - **Memory:** the peak of the container was 228 MiB of 768 MiB, with one conversation at a time. No process of these conversations remained after they ended.
 - **Error in conversation 1:** the browser reported it about three seconds after the session was opened, and no turn had been sent, so Claude was not involved. voiceBuddy did not record the reason, so it is unknown; since this trial, the log names a code for such errors (decision 5a). The next attempt, after the page was loaded again, worked.
 
-**Still open from task 6.2:** deleting three appointments with confirmation, a spoken "yes", the daily limit, and memory with three conversations at the same time.
+### Second trial in the local stack, the same day
+
+The owner tried it again in calendarBuddy, in Russian, with the version that logs failure codes. The owner reports only that the check was done, so everything here comes from voiceBuddy's records, which hold no words.
+
+| Conversation | Model | Duration | Answers | At API prices | End |
+|---|---|---|---|---|---|
+| 1 | Haiku 5.5 | 4 s | none | 0 | Error, code `network` |
+| 2 | Haiku 5.5 | 35 s | 3 | 0.0008 USD | Button |
+| 3 | Haiku 5.5 | 53 s | 8 | 0.0012 USD | Button |
+| 4 | Haiku 5.5 | 30 s | 3 | 0.0006 USD | Button |
+| 5 | Sonnet 5.6 | 124 s | 13 | 0.0306 USD | Page hidden |
+| 6 | Haiku 5.5 | 67 s | 7 | 0.0009 USD | Silence |
+
+- **Cause of the early error:** the browser could not reach its speech recognition (`network`). In both trials this ended the first conversation after about four seconds, and the next one, after the page was loaded again, worked. The widget gives up at the fourth error in a row but waits only 150 ms between attempts, so a short outage is enough to end the conversation. The waits between the attempts are now longer (decision 6). This is tested with fake speech functions only, not with a real outage.
+- **Confirmation:** one preview was shown. The owner spoke once more while it was open, which did not confirm it; it was then confirmed with the button. What was said and how many appointments were affected is not recorded.
+- **Silence:** ended conversation 6 as designed.
+- **Tool calls:** six succeeded, one led to the preview, and three returned an error. The log does not say why.
+- **Sonnet 5.6:** works. An answer cost about 14 times as much as with Haiku at API prices, for different commands. Speed and quality were not measured.
+- **Memory:** the peak was 527 MiB of 768 MiB, one conversation at a time. Afterwards 506 MiB were in use, of which 422 MiB were file cache that the system can take back and 68 MiB were memory of the processes. No Claude process remained, and the limit was never hit.
+
+**Still open from task 6.2:** the daily limit and memory with three conversations at the same time. The records show neither. A deletion of three appointments cannot be confirmed from them.
 
 ## Open Questions
 

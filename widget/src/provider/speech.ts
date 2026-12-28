@@ -44,8 +44,11 @@ const ECHO_TAIL_MS = 1200
 /** A lone word during an answer is mostly noise and is forgotten after this time. */
 const NOISE_MS = 1500
 const RESTART_MS = 150
-/** In a row, without a recognized word in between. */
-const MAX_NETWORK_ERRORS = 4
+/**
+ * Waits before the next attempts after a `network` error, so that a short outage is bridged. The
+ * error after the last wait is final. A recognized word starts the list again.
+ */
+const NETWORK_WAITS_MS = [500, 1000, 2000, 4000]
 const STOP_WORDS = new Set([
   'stop', 'wait', 'enough', 'stopp', 'halt', 'warte', 'moment', 'стоп', 'стой', 'хватит', 'подожди', 'погоди',
 ])
@@ -86,6 +89,7 @@ export class BrowserSpeech {
   #recognition?: Recognition
   #active = false
   #networkErrors = 0
+  #restartWait = RESTART_MS
   #speechErrors = 0
 
   /** Results of the running recognition, and how many of them are used up. */
@@ -136,7 +140,14 @@ export class BrowserSpeech {
       }
       recognition.onerror = ({ error }) => {
         // The browser ends the recognition after an error, and onend starts it again.
-        if (!this.#active || !FATAL.includes(error) || (error === 'network' && ++this.#networkErrors < MAX_NETWORK_ERRORS)) return
+        if (!this.#active || !FATAL.includes(error)) return
+        if (error === 'network') {
+          const wait = NETWORK_WAITS_MS[this.#networkErrors++]
+          if (wait !== undefined) {
+            this.#restartWait = wait
+            return
+          }
+        }
         this.stop()
         if (listening) this.#events.failed(error)
         else reject(error)
@@ -147,7 +158,8 @@ export class BrowserSpeech {
         this.#results = []
         this.#used = 0
         this.#early = undefined
-        setTimeout(() => { if (this.#active) this.#restart() }, RESTART_MS)
+        setTimeout(() => { if (this.#active) this.#restart() }, this.#restartWait)
+        this.#restartWait = RESTART_MS
       }
       recognition.start()
     })
