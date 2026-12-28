@@ -7,6 +7,7 @@
 - Initial change (archived): [add-voice-buddy](../openspec/changes/archive/2026-12-28-add-voice-buddy/proposal.md)
   ([design](../openspec/changes/archive/2026-12-28-add-voice-buddy/design.md), [tasks](../openspec/changes/archive/2026-12-28-add-voice-buddy/tasks.md))
 - Claude as a provider: [add-claude-provider](../openspec/changes/archive/2026-12-28-add-claude-provider/proposal.md)
+- Choosing the browser's voice: [add-browser-voice-choice](../openspec/changes/archive/2026-12-28-add-browser-voice-choice/proposal.md)
 - Entry points: [server](../server/src/main.ts), [HTTP API](../server/src/app.ts),
   [conversation rules](../server/src/conversations.ts), [widget](../widget/src/element.ts),
   [settings UI](../web/src/SettingsPage.tsx), [Compose file](../docker-compose.yml)

@@ -1,4 +1,5 @@
 import type { Price, Settings } from '../../shared/types.ts'
+import { type BrowserVoices, MAX_LANGUAGES, MAX_VOICES } from '../../shared/voices.ts'
 import type { Database } from './db.ts'
 import type { ProviderAdapter } from './providers/types.ts'
 import type { SecretBox } from './secrets.ts'
@@ -16,6 +17,22 @@ export class VersionConflict extends Error {}
 type Values = Omit<Settings, 'version' | 'changedBy' | 'changedAt'>
 
 const PRICE_FIELDS = ['audioIn', 'audioCached', 'audioOut', 'textIn', 'textCached', 'textOut'] as const
+
+/** Checks the form only: which voices exist is known to each browser alone. */
+function browserVoices(input: unknown): BrowserVoices {
+  const fail = (message: string): never => { throw new SettingsError('browserVoices', message) }
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return fail('Send the voices per language')
+  const languages = Object.entries(input as Record<string, unknown>)
+  if (languages.length > MAX_LANGUAGES) fail(`Choose voices for at most ${MAX_LANGUAGES} languages`)
+  return Object.fromEntries(languages.map(([language, voices]) => {
+    if (!/^[a-z]{2,3}$/.test(language)) fail('Use language codes of two or three letters')
+    if (!Array.isArray(voices) || voices.length > MAX_VOICES) return fail(`Choose at most ${MAX_VOICES} voices per language`)
+    if (!voices.every((voice) => typeof voice === 'string' && voice.length >= 1 && voice.length <= 200))
+      fail('A voice is a text of 1 to 200 characters')
+    if (new Set(voices).size !== voices.length) fail('Name each voice once')
+    return [language, voices as string[]]
+  }))
+}
 
 export class SettingsStore {
   readonly #db: Database
@@ -39,6 +56,7 @@ export class SettingsStore {
       provider: provider.id,
       model: provider.models()[0]!,
       voice: provider.voices()[0]!,
+      browserVoices: {},
       language: 'auto',
       silenceTimeoutSeconds: 30,
       maxDurationSeconds: 600,
@@ -89,6 +107,8 @@ export class SettingsStore {
     if (!provider.models().includes(model)) fail('model', 'Unknown model for this provider')
     const voice = String(input.voice)
     if (!provider.voices().includes(voice)) fail('voice', 'Unknown voice for this provider')
+    // A page opened before an update does not know the field and must not delete it.
+    const preferred = input.browserVoices === undefined ? this.get().browserVoices : browserVoices(input.browserVoices)
     const language = String(input.language)
     if (language !== 'auto' && !/^[a-z]{2}$/.test(language)) fail('language', 'Choose automatic or a language code')
     const limit = input.dailyLimitUsd
@@ -100,6 +120,7 @@ export class SettingsStore {
       provider: provider.id,
       model,
       voice,
+      browserVoices: preferred,
       language,
       silenceTimeoutSeconds: whole('silenceTimeoutSeconds', 5, 300),
       maxDurationSeconds: whole('maxDurationSeconds', 30, 3600),

@@ -132,6 +132,7 @@ export function buildApp(dependencies: Dependencies) {
       providerName: settings.provider(current.provider)?.name ?? current.provider,
       speech: settings.provider(current.provider)?.speech ?? 'provider',
       language: current.language,
+      browserVoices: current.browserVoices,
       silenceTimeoutSeconds: current.silenceTimeoutSeconds,
       maxDurationSeconds: current.maxDurationSeconds,
     }

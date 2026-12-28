@@ -1,5 +1,7 @@
 // The Web Speech API. TypeScript has no types for its recognition half.
 
+import { automaticVoice, type BrowserVoices, preferredVoice } from '../../../shared/voices.ts'
+
 type Result = { readonly isFinal: boolean; readonly 0: { readonly transcript: string } }
 
 export type Recognition = {
@@ -103,6 +105,8 @@ export class BrowserSpeech {
   readonly #language: string
   readonly #events: SpeechEvents
   readonly #env: SpeechEnvironment
+  /** Empty after a preferred voice failed: the rest of the conversation uses the automatic one. */
+  #preferred: BrowserVoices
   #recognition?: Recognition
   #active = false
   #networkErrors = 0
@@ -133,15 +137,18 @@ export class BrowserSpeech {
   #stoppedAnswer = false
   #interruptedSentence?: string
 
-  constructor(language: string, events: SpeechEvents, env: SpeechEnvironment) {
+  constructor(language: string, events: SpeechEvents, env: SpeechEnvironment, preferred: BrowserVoices = {}) {
     this.#language = language
     this.#events = events
     this.#env = env
+    this.#preferred = preferred
   }
 
   /** Resolves when the browser listens. Rejects with an error code, for example `not-allowed`. */
   async start(): Promise<void> {
     this.#active = true
+    // Some browsers load their voices only when asked, and not at once.
+    this.#env.synthesis.getVoices()
     const { Recognition } = this.#env
     const local = await Recognition.available?.({ langs: [this.#language], processLocally: true }).catch(() => '') === 'available'
     if (!this.#active) return
@@ -289,26 +296,19 @@ export class BrowserSpeech {
     if (sentences.length && this.#sentence === undefined) this.#next()
   }
 
-  #voice() {
-    const wanted = this.#language.toLowerCase()
-    const voices = this.#env.synthesis.getVoices().map((voice) => ({ voice, lang: voice.lang.replace('_', '-').toLowerCase() }))
-    const same = voices.filter(({ lang }) => lang === wanted)
-    const near = voices.filter(({ lang }) => lang.split('-')[0] === wanted.split('-')[0])
-    // A voice on the device does not send the answer to another company.
-    return ([...same, ...near].find(({ voice }) => voice.localService) ?? same[0] ?? near[0])?.voice
-  }
-
   #next() {
     const sentence = this.#active ? this.#queue.shift() : undefined
     if (sentence === undefined) return
     this.#sentence = sentence
     this.#recent = [...this.#recent, sentence].slice(-3)
     const utterance = this.#utterance = new this.#env.Utterance(sentence)
-    const voice = this.#voice()
+    const voices = this.#env.synthesis.getVoices()
+    const voice = preferredVoice(voices, this.#language, this.#preferred) ?? automaticVoice(voices, this.#language)
     if (voice) utterance.voice = voice
     utterance.lang = this.#language
     const over = (failed: boolean) => {
       if (this.#utterance !== utterance) return
+      if (failed) this.#preferred = {}
       this.#speechErrors = failed ? this.#speechErrors + 1 : 0
       this.#sentence = undefined
       this.#silentSince = Date.now()

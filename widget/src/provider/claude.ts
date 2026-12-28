@@ -1,4 +1,5 @@
 import type { FailureCode, TurnInput } from '../../../shared/types.ts'
+import { recognitionLanguage } from '../../../shared/voices.ts'
 import { BrowserSpeech, type RecognitionClass, type SpeechEnvironment } from './speech.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './types.ts'
 
@@ -14,16 +15,6 @@ const MESSAGES: Partial<Record<FailureCode, string>> = {
 const speechFailure = (error: unknown): [FailureCode, string] => {
   const message = MESSAGES[error as FailureCode]
   return message ? [error as FailureCode, message] : ['speech-failed', 'Speech recognition does not work in this browser.']
-}
-
-/** The language as a tag with a region, which recognition and voices expect. */
-export function recognitionLanguage(setting: string, browser: string) {
-  if (setting === 'auto' || browser.split('-')[0] === setting) return new Intl.Locale(browser).region ? browser : withRegion(browser)
-  return withRegion(setting)
-}
-const withRegion = (language: string) => {
-  const locale = new Intl.Locale(language).maximize()
-  return `${locale.language}-${locale.region}`
 }
 
 const browserEnvironment = (): SpeechEnvironment => {
@@ -67,7 +58,7 @@ export function claudeConnection(
       events.state(active ? 'speaking' : 'listening')
     },
     failed: (error) => events.error(...speechFailure(error)),
-  }, env)
+  }, env, options.browserVoices)
 
   function stop() {
     if (!running) return

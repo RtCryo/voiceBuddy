@@ -7,7 +7,7 @@ import type { Recognition, SpeechEnvironment } from '../src/provider/speech.ts'
 
 export const config: VoiceConfig = {
   enabled: true, configured: true, limitReached: false, provider: 'simulated', providerName: 'Simulated provider',
-  speech: 'provider', language: 'auto',
+  speech: 'provider', language: 'auto', browserVoices: {},
   silenceTimeoutSeconds: 30, maxDurationSeconds: 600,
 }
 
@@ -80,8 +80,8 @@ export function fakeSpeech(options: { denied?: string; local?: boolean } = {}) {
     speak: vi.fn((utterance: SpeechSynthesisUtterance) => { spoken.push(utterance) }),
     cancel: vi.fn(),
     getVoices: () => [
-      { name: 'remote', lang: 'de-DE', localService: false }, { name: 'device', lang: 'de_DE', localService: true },
-      { name: 'other', lang: 'en-US', localService: true },
+      { name: 'remote', voiceURI: 'remote', lang: 'de-DE', localService: false }, { name: 'device', voiceURI: 'device', lang: 'de_DE', localService: true },
+      { name: 'other', voiceURI: 'other', lang: 'en-US', localService: true },
     ] as SpeechSynthesisVoice[],
   }
   class Utterance {

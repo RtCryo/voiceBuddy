@@ -1,3 +1,4 @@
+import type { BrowserVoices } from '../../../shared/voices.ts'
 import type { Connection, FailureCode, Offer, ToolCall, ToolDefinition, TurnEvent, TurnInput, Usage } from '../../../shared/types.ts'
 
 export type ConnectionEvents = {
@@ -17,6 +18,8 @@ export type ConnectionEvents = {
 export type ConnectionOptions = {
   /** `auto` or a language code from the settings. */
   language: string
+  /** Preferred voices for a provider that speaks with the browser. */
+  browserVoices?: BrowserVoices
   /** Sends one turn of the open conversation. Resolves once voiceBuddy has accepted the input. */
   turn(input: TurnInput[], signal: AbortSignal): Promise<AsyncIterable<TurnEvent>>
 }

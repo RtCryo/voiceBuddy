@@ -1,5 +1,7 @@
 // Types shared by the server, the widget, and the settings UI.
 
+import type { BrowserVoices } from './voices.ts'
+
 export type JsonSchema = Record<string, unknown>
 
 export type ToolDefinition = { name: string; description: string; parameters: JsonSchema }
@@ -77,6 +79,8 @@ export type VoiceConfig = {
   speech: Speech
   /** `auto` or a language code. */
   language: string
+  /** For a provider with `speech: 'browser'`. */
+  browserVoices: BrowserVoices
   silenceTimeoutSeconds: number
   maxDurationSeconds: number
 }
@@ -103,6 +107,8 @@ export type Settings = {
   provider: string
   model: string
   voice: string
+  /** Preferred voices of the browsers, used by a provider with `speech: 'browser'`. */
+  browserVoices: BrowserVoices
   language: string
   silenceTimeoutSeconds: number
   maxDurationSeconds: number

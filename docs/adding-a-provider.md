@@ -10,6 +10,8 @@ A provider has a server half and a browser half. No other code knows the provide
    [element.ts](../widget/src/element.ts). Translate the provider's events into `state`,
    `userSpeaking`, `toolCalls` (all calls of one response together), `usage`, and `error` (a code from `FAILURE_CODES`, which is logged, and the text for the user).
    A provider without speech of its own sets `speech: 'browser'` and uses [speech.ts](../widget/src/provider/speech.ts).
+   Pass it `browserVoices` from the options, so that it speaks with the preferred voice. The settings page then
+   lists the voices of the browser in place of the provider's `voices()`, for which one fixed entry is enough.
 3. **Connection type**: if the provider does not use a WebRTC offer, add its type to `Connection` and
    `Offer` in [types.ts](../shared/types.ts). The key must stay on the server.
    If voiceBuddy calls the model itself, use `text-turns` and implement `openConversation`; voiceBuddy then
