@@ -20,6 +20,14 @@ conversation, signed in with the owner's subscription token. Claude Code sees th
 conversation through an MCP endpoint on the loopback interface and has no others. Its requests wait there
 until the widget has run the calls the usual way and sent the results with the next turn.
 
+The browser also chooses the voice for Claude, because only it knows its voices. The settings hold a list of
+preferred voices per language (`browserVoices`), and `GET /voice/api/config` gives it to the widget. A
+conversation uses the first one that its browser offers. Without one, or for the rest of a conversation after it
+failed, it uses the automatic choice: a voice on the device before an online one, then one of the same region.
+Choosing a voice on the settings page replaces only the entries that this browser offers, so a computer and a
+phone can each have their own. The settings page and the widget share these rules in
+[voices.ts](../shared/voices.ts).
+
 ## Code
 
 | Folder | Content |
@@ -27,7 +35,7 @@ until the widget has run the calls the usual way and sent the results with the n
 | `server/` | Voice API, settings API, MCP client, provider server halves, SQLite, metrics, traces |
 | `widget/` | `<homebuddy-voice>`, conversation state machine, provider browser halves |
 | `web/` | Settings web service (React, Vite, Tailwind) |
-| `shared/` | Types of the API between server, widget, and UI |
+| `shared/` | Types of the API between server, widget, and UI, and the rules for choosing a browser voice |
 | `egress/` | nginx TCP relay |
 
 Node runs the server's TypeScript directly, so there is no server build.

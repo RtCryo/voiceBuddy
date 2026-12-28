@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ToolCall, TurnEvent, TurnInput } from '../../shared/types.ts'
+import type { BrowserVoices } from '../../shared/voices.ts'
 import { ApiError, voiceApi } from '../src/api.ts'
-import { claudeConnection, recognitionLanguage } from '../src/provider/claude.ts'
+import { claudeConnection } from '../src/provider/claude.ts'
 import { PAUSE_MS, takeSentences, withoutEcho, withoutLateEcho } from '../src/provider/speech.ts'
 import type { ConnectionEvents } from '../src/provider/types.ts'
 import { fakeSpeech, flush } from './support.ts'
@@ -14,7 +15,7 @@ const call: ToolCall = { callId: 'c1', name: 'a__b', arguments: '{}' }
 /** A turn as the test sees it: what was sent, and a way to answer it. */
 type Turn = { input: TurnInput[]; signal: AbortSignal; accept(): void; send(event: TurnEvent): void; end(): void; fail(error: unknown): void }
 
-async function connected(options: { language?: string; local?: boolean; accept?: boolean } = {}) {
+async function connected(options: { language?: string; browserVoices?: BrowserVoices; local?: boolean; accept?: boolean } = {}) {
   const speech = fakeSpeech(options)
   const handlers = {
     state: vi.fn(), userSpeaking: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
@@ -33,7 +34,7 @@ async function connected(options: { language?: string; local?: boolean; accept?:
     })
     return accepted.promise
   }
-  const connection = claudeConnection(handlers, { language: options.language ?? 'de', turn }, speech.env)
+  const connection = claudeConnection(handlers, { language: options.language ?? 'de', browserVoices: options.browserVoices, turn }, speech.env)
   const open = vi.fn(async () => ({ type: 'text-turns' }) as const)
   await connection.connect(undefined, open)
   const say = async (words: string) => {
@@ -68,13 +69,6 @@ describe('listening', () => {
 
   it('recognizes on the device when the browser offers it', async () => {
     expect((await connected({ local: true })).speech.recognition.processLocally).toBe(true)
-  })
-
-  it('uses the region of the browser where it fits', () => {
-    expect(recognitionLanguage('auto', 'ru')).toBe('ru-RU')
-    expect(recognitionLanguage('auto', 'en-GB')).toBe('en-GB')
-    expect(recognitionLanguage('de', 'de-AT')).toBe('de-AT')
-    expect(recognitionLanguage('de', 'en-US')).toBe('de-DE')
   })
 
   it('names an error without a known code', async () => {
@@ -249,6 +243,35 @@ describe('speaking', () => {
     expect(test.turns[0]!.signal.aborted).toBe(true)
     await vi.advanceTimersByTimeAsync(PAUSE_MS)
     expect(test.turns).toHaveLength(1)
+  })
+
+  it('uses the preferred voice that the browser offers, otherwise the automatic one', async () => {
+    for (const [de, name] of [[['phone', 'remote'], 'remote'], [['phone'], 'device']] as const) {
+      const test = await connected({ browserVoices: { de: [...de], en: ['other'] } })
+      await test.say('erzähl etwas')
+      await test.answer(text('Es war einmal. '))
+      expect(test.speech.spoken[0]!.voice!.name).toBe(name)
+      expect(test.speech.spoken[0]!.lang).toBe('de-DE')
+    }
+  })
+
+  it('changes to the automatic voice for the rest of the conversation when the preferred one fails', async () => {
+    const test = await connected({ browserVoices: { de: ['remote'] } })
+    await test.say('erzähl etwas')
+    await test.answer(text('Eins. Zwei. Drei. '))
+    test.speech.spoken[0]!.onerror!({} as never)
+    test.speech.spokenToEnd()
+    expect(test.speech.spoken.map(({ voice }) => voice!.name)).toEqual(['remote', 'device', 'device'])
+    expect(test.handlers.error).not.toHaveBeenCalled()
+  })
+
+  it('ends when the automatic voice fails right after the preferred one', async () => {
+    const test = await connected({ browserVoices: { de: ['remote'] } })
+    await test.say('erzähl etwas')
+    await test.answer(text('Eins. Zwei. '))
+    test.speech.spoken[0]!.onerror!({} as never)
+    test.speech.spoken[1]!.onerror!({} as never)
+    expect(test.handlers.error).toHaveBeenCalledWith('no-voice', 'This browser could not speak the answer.')
   })
 
   it('ends when the browser cannot speak', async () => {

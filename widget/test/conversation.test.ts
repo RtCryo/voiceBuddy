@@ -89,7 +89,7 @@ describe('starting', () => {
 })
 
 describe('starting with the browser\'s speech functions', () => {
-  const claude = { ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'browser' as const, language: 'de' }
+  const claude = { ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'browser' as const, language: 'de', browserVoices: { de: ['katja'] } }
 
   it('leaves the microphone to the provider and unlocks the voice with the press', async () => {
     const test = setup()
@@ -100,7 +100,7 @@ describe('starting with the browser\'s speech functions', () => {
     await press
     expect(test.controller.view.state).toBe('listening')
     expect(test.deps.getMedia).not.toHaveBeenCalled()
-    expect(test.deps.connect).toHaveBeenCalledWith('claude', expect.anything(), expect.objectContaining({ language: 'de' }))
+    expect(test.deps.connect).toHaveBeenCalledWith('claude', expect.anything(), expect.objectContaining({ language: 'de', browserVoices: { de: ['katja'] } }))
   })
 
   it('refuses a browser without them before notice, microphone, and session', async () => {

@@ -49,6 +49,40 @@ describe('settings', () => {
     expect((await request('GET', '/api/settings')).body.settings.version).toBe(1)
   })
 
+  it('saves the preferred browser voices and gives them to the widget', async () => {
+    const { request, db } = await testApp({})
+    // Stored by a version without the field.
+    db.prepare('UPDATE settings SET data = ? WHERE id = 1').run(JSON.stringify({ language: 'de' }))
+    const { settings } = (await request('GET', '/api/settings')).body
+    expect(settings).toMatchObject({ language: 'de', browserVoices: {} })
+    const browserVoices = { de: ['Microsoft Katja', 'com.apple.Anna'], fil: ['v'.repeat(200)] }
+    expect((await request('PUT', '/api/settings', { ...settings, browserVoices })).body.settings.browserVoices).toEqual(browserVoices)
+    expect((await request('GET', '/api/settings')).body.settings.browserVoices).toEqual(browserVoices)
+    expect((await request('GET', '/voice/api/config')).body.browserVoices).toEqual(browserVoices)
+
+    const { browserVoices: _, ...older } = settings
+    const kept = await request('PUT', '/api/settings', { ...older, version: 2, dailyLimitUsd: 2 })
+    expect(kept.body.settings).toMatchObject({ version: 3, dailyLimitUsd: 2, browserVoices })
+  })
+
+  it('accepts browser voices up to the limits and names the field beyond them', async () => {
+    const { request } = await testApp({})
+    const { settings } = (await request('GET', '/api/settings')).body
+    const voices = (count: number) => Array.from({ length: count }, (_, index) => `voice-${index}`)
+    const languages = (count: number) =>
+      Object.fromEntries(voices(count).map((voice, index) => [`x${String.fromCharCode(97 + index)}`, [voice]]))
+    for (const browserVoices of [
+      null, 'katja', [], languages(21), { DE: ['a'] }, { d: ['a'] }, { 'de-DE': ['a'] }, { germ: ['a'] },
+      { de: 'katja' }, { de: voices(21) }, { de: [''] }, { de: ['v'.repeat(201)] }, { de: [1] }, { de: ['a', 'a'] },
+    ]) {
+      const response = await request('PUT', '/api/settings', { ...settings, browserVoices })
+      expect(response.status, JSON.stringify(browserVoices)).toBe(400)
+      expect(Object.keys(response.body.fieldErrors)).toEqual(['browserVoices'])
+    }
+    expect((await request('GET', '/api/settings')).body.settings).toMatchObject({ version: 1, browserVoices: {} })
+    expect((await request('PUT', '/api/settings', { ...settings, browserVoices: { ...languages(19), de: voices(20) } })).status).toBe(200)
+  })
+
   it('refuses a lost update and records who changed', async () => {
     const { request } = await testApp({})
     const { settings } = (await request('GET', '/api/settings')).body

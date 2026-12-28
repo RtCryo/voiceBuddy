@@ -50,7 +50,7 @@ The provider `claude` SHALL be shown as "Claude (Anthropic)", run Claude Code wi
 - **THEN** the model can use exactly the tools that are now loaded, and earlier turns remain part of the conversation
 
 ### Requirement: The browser hears and speaks for Claude
-For a provider without speech of its own, the browser half SHALL turn the user's speech into text and the answer into speech with the speech functions of the browser. It SHALL recognize the language fixed in the settings, or the browser's language when the setting is automatic, and speak in the same language, preferring a voice that runs on the device. It SHALL recognize on the device without sending audio away when the browser already offers this for the language. It SHALL send a turn when the user has finished speaking, start speaking with the first complete sentence of the answer, and keep listening while it speaks.
+For a provider without speech of its own, the browser half SHALL turn the user's speech into text and the answer into speech with the speech functions of the browser. It SHALL recognize the language fixed in the settings, or the browser's language when the setting is automatic, and speak in the same language. It SHALL use the first preferred voice from the settings for this language that the browser offers, and otherwise choose one itself, preferring a voice that runs on the device. It SHALL recognize on the device without sending audio away when the browser already offers this for the language. It SHALL send a turn when the user has finished speaking, start speaking with the first complete sentence of the answer, and keep listening while it speaks.
 
 #### Scenario: Interrupting
 - **WHEN** the user says at least two words, or a stop word, while an answer is being spoken
@@ -79,3 +79,15 @@ For a provider without speech of its own, the browser half SHALL turn the user's
 #### Scenario: Speaking while a tool runs
 - **WHEN** the user speaks before the results of requested tool calls have arrived
 - **THEN** the words are sent together with these results, and no tool call is lost or run twice
+
+#### Scenario: Preferred voice
+- **WHEN** the browser offers a voice that the settings prefer for the language
+- **THEN** the answers are spoken with this voice
+
+#### Scenario: No preferred voice on this device
+- **WHEN** the browser offers none of the preferred voices
+- **THEN** the answers are spoken with the automatically chosen voice
+
+#### Scenario: Preferred voice fails
+- **WHEN** the browser reports an error while speaking with the preferred voice
+- **THEN** the following sentences of the conversation are spoken with the automatically chosen voice, and the setting stays

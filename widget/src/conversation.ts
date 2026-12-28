@@ -178,6 +178,7 @@ export class ConversationController {
     }
     const options: ConnectionOptions = {
       language: config.language,
+      browserVoices: config.browserVoices,
       turn: async (input, signal) => {
         try {
           return await this.#deps.api.turn(this.#session!, input, signal)

@@ -2,6 +2,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from
 import type { SettingsView, UsageView } from '../../shared/types.ts'
 import { api, RequestError } from './api.ts'
 import { AppShell, type Page } from './AppShell.tsx'
+import { BrowserVoiceField } from './BrowserVoiceField.tsx'
 
 const LANGUAGES = [['auto', 'Automatic'], ['en', 'English'], ['de', 'German'], ['ru', 'Russian']]
 const usd = (value: number) => `$${value.toFixed(value !== 0 && value < 0.1 ? 3 : 2)}`
@@ -124,7 +125,8 @@ function SpeechNotes({ provider }: { provider: Provider }) {
     <ul className="hint list-disc pl-5">
       <li>{provider.name} works with text. The browser of each device turns speech into text and reads the answers aloud, so quality and voice depend on the device.</li>
       <li>The browser may send the audio to its manufacturer.</li>
-      <li>With the answer language “Automatic”, only the language of the browser is recognized. Choose a language if people speak another one.</li>
+      <li>The list shows the voices of the browser you are using now. A saved voice applies to every device that has it; other devices keep their own.</li>
+      <li>With the answer language “Automatic”, only the language of the browser is recognized and spoken. Choose a language if people speak another one.</li>
     </ul>
   )
 }
@@ -205,7 +207,10 @@ function General({ view, run, fieldErrors }: { view: SettingsView; run: Run; fie
         <div className="form-grid">
           {select('provider', 'Provider', view.providers.map((entry) => [entry.id, entry.name]))}
           {select('model', 'Model', provider.models.map((model) => [model, model]))}
-          {select('voice', 'Voice', provider.voices.map((voice) => [voice, voice]))}
+          {provider.speech === 'browser' ? (
+            <BrowserVoiceField language={draft.language} preferred={draft.browserVoices}
+              error={fieldErrors.browserVoices ?? fieldErrors.voice} onChange={(browserVoices) => set({ browserVoices })} />
+          ) : select('voice', 'Voice', provider.voices.map((voice) => [voice, voice]))}
           {select('language', 'Answer language', LANGUAGES)}
           {number('dailyLimitUsd', 'Daily spending limit (USD)')}
           {field('timeZone', 'Time zone of the limit', (props) => (
