@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: app
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      # Includes the type check of all workspaces.
+      - name: Build
+        run: npm run build
+
+  image:
+    name: Image app
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build the image without pushing it
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: voicebuddy-app:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start it as a non-root user with a read-only file system
+        run: |
+          docker run -d --name app --read-only --tmpfs /tmp --tmpfs /data:uid=1000,gid=1000 --cap-drop ALL \
+            --security-opt no-new-privileges -e VOICEBUDDY_SECRETS_KEY=ci-only-secrets-key voicebuddy-app:ci
+          for attempt in $(seq 30); do
+            docker exec app wget -q -O /dev/null http://127.0.0.1:8080/healthz && break
+            sleep 1
+          done
+          docker exec app wget -q -O /dev/null http://127.0.0.1:8080/healthz
+          test "$(docker exec app id -u)" = "1000"
+          docker logs app
+
+  compose:
+    name: Compose configuration
+    runs-on: ubuntu-latest
+    # CI-only values for every variable the Compose file requires.
+    env:
+      VOICEBUDDY_VERSION: 0.0.0-ci
+      VOICEBUDDY_SECRETS_KEY: ci-only-secrets-key
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate the Compose file
+        run: docker compose config --quiet
+
+      - name: Validate the relay configuration
+        run: |
+          docker run --rm --add-host api.openai.com:127.0.0.1 -v "$PWD/egress/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            "$(grep -o 'nginxinc/nginx-unprivileged:\S*' docker-compose.yml)" nginx -t
+
+  openspec:
+    name: OpenSpec
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Validate OpenSpec changes and specs
+        run: npx --yes @fission-ai/openspec@1.13.2 validate --all --strict --no-interactive
+
+  # The single status check that branch protection requires. It reports on every
+  # pull request and push; skipped jobs count as passed.
+  ci:
+    name: ci
+    if: always()
+    needs: [app, image, compose, openspec]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the results of the needed jobs
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -q -E '"(failure|cancelled)"'; then
+            echo "At least one job failed or was cancelled." >&2
+            exit 1
+          fi

@@ -1,0 +1,29 @@
+// Colors, radii, and fonts come from the product's design tokens (homebuddy-ui-family).
+export default `
+  /* The host takes room at the end of the page, so the button never hides the last row. */
+  :host { display: block; height: 88px; font-family: var(--font-sans, system-ui, sans-serif); }
+  :host([hidden]) { display: none; }
+  .dock { position: fixed; z-index: 9; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom));
+    display: flex; align-items: center; gap: 12px; }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible, a:focus-visible { outline: 3px solid var(--color-focus, var(--color-primary, #4f46b8)); outline-offset: 2px; }
+  .talk { display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 50%; color: #fff;
+    background: var(--color-primary, #4f46b8); box-shadow: 0 8px 24px rgb(0 0 0 / 24%); }
+  .talk[data-state="listening"], .talk[data-state="speaking"], .talk[data-state="working"], .talk[data-state="connecting"] {
+    background: var(--color-primary-dark, #3d3594); box-shadow: 0 0 0 6px rgb(127 127 127 / 30%); }
+  .status { max-width: min(60vw, 320px); margin: 0; padding: 8px 14px; border-radius: var(--radius-control, 9px);
+    background: var(--color-surface, #fff); color: var(--color-text, #344054); font-size: 13px; box-shadow: 0 4px 16px rgb(0 0 0 / 14%); }
+  .status a { color: var(--color-primary, #4f46b8); font-weight: 600; }
+  dialog { box-sizing: border-box; width: min(100% - 32px, 480px); max-height: 85vh; border: 0; border-radius: var(--radius-card, 14px); padding: 24px;
+    background: var(--color-surface, #fff); color: var(--color-text, #344054); box-shadow: 0 20px 80px rgb(0 0 0 / 30%); }
+  dialog::backdrop { background: rgb(30 42 74 / 55%); }
+  h2 { margin: 0 0 16px; font-size: 17px; color: var(--color-text-strong, #1e2a4a); }
+  p { font-size: 14px; line-height: 1.5; }
+  ul { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+  li small { display: block; color: var(--color-text-muted, #59677a); }
+  .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+  .actions button { min-height: 46px; padding: 8px 18px; border-radius: var(--radius-control, 9px); border: 1px solid transparent; font-weight: 600; }
+  .primary { background: var(--color-primary, #4f46b8); color: #fff; }
+  .secondary { background: var(--color-surface, #fff); border-color: var(--color-control-border, #718096); color: var(--color-text-strong, #1e2a4a); }
+  .danger { background: var(--color-danger-bg, #fdecec); border-color: var(--color-danger, #a53030); color: var(--color-danger, #a53030); }
+`

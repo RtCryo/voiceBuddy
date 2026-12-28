@@ -1,0 +1,176 @@
+import type { Price, Settings } from '../../shared/types.ts'
+import type { Database } from './db.ts'
+import type { ProviderAdapter } from './providers/types.ts'
+import type { SecretBox } from './secrets.ts'
+
+export class SettingsError extends Error {
+  readonly field: string
+  constructor(field: string, message: string) {
+    super(message)
+    this.field = field
+  }
+}
+
+export class VersionConflict extends Error {}
+
+type Values = Omit<Settings, 'version' | 'changedBy' | 'changedAt'>
+
+const PRICE_FIELDS = ['audioIn', 'audioCached', 'audioOut', 'textIn', 'textCached', 'textOut'] as const
+
+export class SettingsStore {
+  readonly #db: Database
+  readonly #box: SecretBox
+  readonly providers: ProviderAdapter[]
+
+  constructor(db: Database, box: SecretBox, providers: ProviderAdapter[]) {
+    this.#db = db
+    this.#box = box
+    this.providers = providers
+  }
+
+  provider(id: string): ProviderAdapter | undefined {
+    return this.providers.find((provider) => provider.id === id)
+  }
+
+  #defaults(): Values {
+    const provider = this.providers[0]!
+    return {
+      enabled: true,
+      provider: provider.id,
+      model: provider.models()[0]!,
+      voice: provider.voices()[0]!,
+      language: 'auto',
+      silenceTimeoutSeconds: 30,
+      maxDurationSeconds: 600,
+      dailyLimitUsd: 1,
+      timeZone: 'Europe/Berlin',
+    }
+  }
+
+  get(): Settings {
+    const row = this.#db.prepare('SELECT version, data, changed_by, changed_at FROM settings WHERE id = 1').get() as
+      { version: number; data: string; changed_by: string | null; changed_at: string | null }
+    const values = { ...this.#defaults(), ...JSON.parse(row.data) as Partial<Values> }
+    return { ...values, version: row.version, changedBy: row.changed_by, changedAt: row.changed_at }
+  }
+
+  /** Replaces the settings if nobody changed them since `input.version` was read. */
+  update(input: unknown, changedBy: string): Settings {
+    const source = (input ?? {}) as Record<string, unknown>
+    const values = this.#validate(source)
+    this.#save(source.version, values, changedBy)
+    return this.get()
+  }
+
+  #save(version: unknown, values: Values, changedBy: string) {
+    const result = this.#db.prepare(
+      'UPDATE settings SET version = version + 1, data = ?, changed_by = ?, changed_at = ? WHERE id = 1 AND version = ?',
+    ).run(JSON.stringify(values), changedBy, new Date().toISOString(), Number(version))
+    if (result.changes !== 1) throw new VersionConflict()
+  }
+
+  /** Records who changed something outside the settings row (keys, prices, products). */
+  touch(changedBy: string) {
+    this.#db.prepare('UPDATE settings SET changed_by = ?, changed_at = ? WHERE id = 1')
+      .run(changedBy, new Date().toISOString())
+  }
+
+  #validate(input: Record<string, unknown>): Values {
+    const fail = (field: string, message: string): never => { throw new SettingsError(field, message) }
+    const whole = (field: string, min: number, max: number) => {
+      const value = input[field]
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max)
+        fail(field, `Enter a whole number from ${min} to ${max}`)
+      return value as number
+    }
+    if (typeof input.enabled !== 'boolean') fail('enabled', 'Choose on or off')
+    const provider = this.provider(String(input.provider)) ?? fail('provider', 'Unknown provider')
+    const model = String(input.model)
+    if (!provider.models().includes(model)) fail('model', 'Unknown model for this provider')
+    const voice = String(input.voice)
+    if (!provider.voices().includes(voice)) fail('voice', 'Unknown voice for this provider')
+    const language = String(input.language)
+    if (language !== 'auto' && !/^[a-z]{2}$/.test(language)) fail('language', 'Choose automatic or a language code')
+    const limit = input.dailyLimitUsd
+    if (typeof limit !== 'number' || !(limit >= 0 && limit <= 1000)) fail('dailyLimitUsd', 'Enter an amount from 0 to 1000')
+    const timeZone = String(input.timeZone)
+    try { new Intl.DateTimeFormat('en', { timeZone }) } catch { fail('timeZone', 'Unknown time zone') }
+    return {
+      enabled: input.enabled as boolean,
+      provider: provider.id,
+      model,
+      voice,
+      language,
+      silenceTimeoutSeconds: whole('silenceTimeoutSeconds', 5, 300),
+      maxDurationSeconds: whole('maxDurationSeconds', 30, 3600),
+      dailyLimitUsd: limit as number,
+      timeZone,
+    }
+  }
+
+  prices(provider: ProviderAdapter): Record<string, Price> {
+    const result = provider.defaultPrices()
+    for (const row of this.#db.prepare('SELECT model, data FROM model_prices WHERE provider = ?').all(provider.id)) {
+      result[String(row.model)] = JSON.parse(String(row.data)) as Price
+    }
+    return result
+  }
+
+  setPrice(providerId: string, model: string, input: unknown, changedBy: string) {
+    const provider = this.provider(providerId)
+    if (!provider?.models().includes(model)) throw new SettingsError('model', 'Unknown model')
+    const source = (input ?? {}) as Record<string, unknown>
+    const price = {} as Price
+    for (const field of PRICE_FIELDS) {
+      const value = source[field]
+      if (typeof value !== 'number' || !(value >= 0 && value <= 10_000))
+        throw new SettingsError(field, 'Enter a price from 0 to 10000')
+      price[field] = value
+    }
+    this.#db.prepare('INSERT INTO model_prices (provider, model, data) VALUES (?, ?, ?) '
+      + 'ON CONFLICT (provider, model) DO UPDATE SET data = excluded.data').run(providerId, model, JSON.stringify(price))
+    this.touch(changedBy)
+  }
+
+  setKey(providerId: string, key: unknown, changedBy: string) {
+    if (!this.provider(providerId)) throw new SettingsError('provider', 'Unknown provider')
+    const value = typeof key === 'string' ? key.trim() : ''
+    if (!/^[\x21-\x7e]{8,500}$/.test(value)) throw new SettingsError('key', 'Enter the API key without spaces')
+    const sealed = this.#box.seal(value, providerId)
+    this.#db.prepare('INSERT INTO provider_keys (provider, iv, tag, ciphertext, last4) VALUES (?, ?, ?, ?, ?) '
+      + 'ON CONFLICT (provider) DO UPDATE SET iv = excluded.iv, tag = excluded.tag, '
+      + 'ciphertext = excluded.ciphertext, last4 = excluded.last4')
+      .run(providerId, sealed.iv, sealed.tag, sealed.ciphertext, value.slice(-4))
+    this.touch(changedBy)
+  }
+
+  deleteKey(providerId: string, changedBy: string) {
+    this.#db.prepare('DELETE FROM provider_keys WHERE provider = ?').run(providerId)
+    this.touch(changedBy)
+  }
+
+  /** The decrypted key, or null when none is stored or it can no longer be decrypted. */
+  key(providerId: string): string | null {
+    const row = this.#db.prepare('SELECT iv, tag, ciphertext FROM provider_keys WHERE provider = ?').get(providerId) as
+      { iv: Uint8Array; tag: Uint8Array; ciphertext: Uint8Array } | undefined
+    return row ? this.#box.open(row, providerId) : null
+  }
+
+  keyStatus(providerId: string): { set: boolean; last4: string | null } {
+    if (this.key(providerId) === null) return { set: false, last4: null }
+    const row = this.#db.prepare('SELECT last4 FROM provider_keys WHERE provider = ?').get(providerId) as { last4: string }
+    return { set: true, last4: row.last4 }
+  }
+
+  productEnabled(name: string): boolean {
+    const row = this.#db.prepare('SELECT enabled FROM products WHERE name = ?').get(name)
+    return row ? row.enabled === 1 : true
+  }
+
+  setProduct(name: string, enabled: unknown, changedBy: string) {
+    if (typeof enabled !== 'boolean') throw new SettingsError('enabled', 'Choose on or off')
+    this.#db.prepare('INSERT INTO products (name, enabled) VALUES (?, ?) '
+      + 'ON CONFLICT (name) DO UPDATE SET enabled = excluded.enabled').run(name, enabled ? 1 : 0)
+    this.touch(changedBy)
+  }
+}
