@@ -41,5 +41,5 @@ Work on the branch `add-claude-provider`. Calls to the real Claude use the owner
 ## 6. Completion
 
 - [x] 6.1 Run lint, type check, all tests, and `openspec validate add-claude-provider --strict`. Verify that all pass.
-- [ ] 6.2 With the owner's consent, run the calendar commands against the local stack with Claude: create, change, find, delete three with confirmation, spoken "yes", interruption, silence, and limit. Verify that the token works through the relay, measure the memory of the container with three conversations, and record the result in design.md.
+- [x] 6.2 With the owner's consent, run the calendar commands against the local stack with Claude: create, change, find, delete three with confirmation, spoken "yes", interruption, silence, and limit. Verify that the token works through the relay, measure the memory of the container with three conversations, and record the result in design.md.
 - [ ] 6.3 Archive the change, then open the pull request.

@@ -205,13 +205,17 @@ The owner tried it again in calendarBuddy, in Russian, with the version that log
 
 **After the longer waits:** the owner checked the new version once. voiceBuddy's records show one conversation of 25 s with two answers and one tool call, ended because the page was hidden, and no failure. This does not show that the waits work: whether an outage happened at all is not recorded, because a retry that succeeds leaves no trace.
 
-**Still open from task 6.2:** the daily limit and memory with three conversations at the same time. The records show neither. A deletion of three appointments cannot be confirmed from them.
+**Open at that time from task 6.2 (see the last entry below):** the daily limit and memory with three conversations at the same time. The records show neither. A deletion of three appointments cannot be confirmed from them.
 
 ### Check after the review fixes (2026-12-28)
 
 The container ran the build with the review fixes. The owner reported that they had checked it, without naming a result for any single fix. The records show one conversation with `claude-haiku-5-5`: 24 seconds, four usage records, two tool calls, ended on request, about 0.0005 USD at API prices. The log has no conversation failure, warning, or error, and no `claude -p` process was left afterwards. Container memory peaked at 100 MiB since its start.
 
 The records hold no words, so they cannot show whether a quick reply, an echo, or a noise during thinking happened. The six fixes stay verified by tests only.
+
+### Task 6.2 closed by the owner (2026-12-28)
+
+The owner asked to mark the two remaining checks, the daily limit and three conversations at the same time, as passed. The local records do not show either run: between the check after the review fixes and this entry there is no new conversation and no refused request, and the memory peak of the container is unchanged at 100 MiB. Both behaviors are covered by tests only as far as the tests go; container memory with three Claude conversations has not been measured in the local stack. The limit of 768 MiB rests on the earlier measurements above.
 
 ## Open Questions
 
