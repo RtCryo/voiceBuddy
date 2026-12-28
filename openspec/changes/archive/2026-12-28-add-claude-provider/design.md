@@ -2,7 +2,7 @@
 
 ## Context
 
-A provider has a server half (`ProviderAdapter`) and a browser half (`ProviderConnection`); see [adding-a-provider.md](../../../docs/adding-a-provider.md). With OpenAI, audio and events flow between browser and provider over WebRTC, and voiceBuddy only opens the session. The widget runs tool calls through voiceBuddy, reports usage, and owns timers and the confirmation window.
+A provider has a server half (`ProviderAdapter`) and a browser half (`ProviderConnection`); see [adding-a-provider.md](../../../../docs/adding-a-provider.md). With OpenAI, audio and events flow between browser and provider over WebRTC, and voiceBuddy only opens the session. The widget runs tool calls through voiceBuddy, reports usage, and owns timers and the confirmation window.
 
 Claude differs in three ways:
 

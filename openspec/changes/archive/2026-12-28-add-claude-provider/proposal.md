@@ -20,7 +20,7 @@ Tools, confirmation window, daily limit, and embedding stay as they are. No prod
 
 **Personal use.** Anthropic's terms describe subscription sign-in for ordinary use by the subscriber and do not allow requests on behalf of other people. The owner stated on 2026-12-28 that this server is personal. Use by other people needs an API key and another change.
 
-**Known risk.** Browser speech with a text model is the approach of the earlier assistantBuddy, which the owner rejected (see the root change [`add-homebuddy-voice`](../../../../openspec/changes/archive/2026-12-28-add-homebuddy-voice/proposal.md)). The first task therefore tried it with real speech; the owner then decided to continue.
+**Known risk.** Browser speech with a text model is the approach of the earlier assistantBuddy, which the owner rejected (see the root change [`add-homebuddy-voice`](../../../../../openspec/changes/archive/2026-12-28-add-homebuddy-voice/proposal.md)). The first task therefore tried it with real speech; the owner then decided to continue.
 
 ## Capabilities
 
@@ -40,7 +40,7 @@ None.
 
 ## Impact
 
-- **Contract:** the root change [`add-claude-voice-provider`](../../../../openspec/changes/add-claude-voice-provider/proposal.md) changes `homebuddy-voice` and `homebuddy-container-hardening`, which today allow only OpenAI.
+- **Contract:** the root change [`add-claude-voice-provider`](../../../../../openspec/changes/add-claude-voice-provider/proposal.md) changes `homebuddy-voice` and `homebuddy-container-hardening`, which today allow only OpenAI.
 - **Code:** `server/` (adapter, loopback bridge, turns, usage), `widget/` (browser half, notice, checks), `web/` (notes), `shared/types.ts`, `egress/nginx.conf`, `docker-compose.yml`, CI relay check, and documentation. No database migration.
 - **Image:** Claude Code (npm package `@anthropic-ai/claude-code`, pinned) and `bash`, about 480 MB more on disk and 160 MB more to download. The memory limit rises from 192 MiB to 768 MiB for up to three processes.
 - **Owner:** creates a token with `claude setup-token` and enters it in the settings; it is valid for one year.
