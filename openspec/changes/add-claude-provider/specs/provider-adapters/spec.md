@@ -33,8 +33,12 @@ For a provider without speech of its own, the browser half SHALL turn the user's
 - **THEN** it is neither treated as an interruption nor sent as a turn
 
 #### Scenario: Noise during an answer
-- **WHEN** a single recognized word that is not a stop word arrives while an answer is being spoken
+- **WHEN** a single recognized word that is not a stop word arrives while an answer is being spoken or awaited
 - **THEN** the answer goes on, and the word is not sent
+
+#### Scenario: Quick reply that repeats words of the question
+- **WHEN** the user answers right after a question with words that the question also used, the microphone has not picked up the assistant, and the words are not the end of what was spoken
+- **THEN** the words are sent as the user's turn
 
 #### Scenario: Only a stop word
 - **WHEN** the user interrupts an answer with nothing but a stop word

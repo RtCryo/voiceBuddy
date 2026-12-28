@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ToolCall, TurnEvent, TurnInput } from '../../shared/types.ts'
 import { ApiError, voiceApi } from '../src/api.ts'
 import { claudeConnection, recognitionLanguage } from '../src/provider/claude.ts'
-import { PAUSE_MS, takeSentences, withoutEcho } from '../src/provider/speech.ts'
+import { PAUSE_MS, takeSentences, withoutEcho, withoutLateEcho } from '../src/provider/speech.ts'
 import type { ConnectionEvents } from '../src/provider/types.ts'
 import { fakeSpeech, flush } from './support.ts'
 
@@ -213,6 +213,44 @@ describe('speaking', () => {
     expect(test.handlers.userSpeaking).toHaveBeenLastCalledWith(false)
   })
 
+  const answered = async (answer: string) => {
+    const test = await connected()
+    await test.say('mach einen Termin')
+    await test.answer(text(answer), done())
+    test.speech.spokenToEnd()
+    return test
+  }
+
+  it('keeps a quick reply that reuses words of the question', async () => {
+    const test = await answered('Um 10 oder um 11 Uhr?')
+    test.speech.hear('mach einen Termin', 'um 11')
+    await vi.advanceTimersByTimeAsync(PAUSE_MS)
+    expect(test.turns[1]!.input).toEqual([words('um 11')])
+  })
+
+  it('drops the last words of the answer that arrive late, also before a reply', async () => {
+    const test = await answered('Der Termin ist gelöscht.')
+    test.speech.hear('mach einen Termin', 'ist gelöscht')
+    await vi.advanceTimersByTimeAsync(PAUSE_MS)
+    expect(test.turns).toHaveLength(1)
+    test.speech.hear('mach einen Termin', 'ist gelöscht', 'gelöscht und morgen')
+    await vi.advanceTimersByTimeAsync(PAUSE_MS)
+    expect(test.turns[1]!.input).toEqual([words('und morgen')])
+  })
+
+  it('ignores noise while the answer is awaited, but not a stop word', async () => {
+    const test = await connected()
+    await test.say('erzähl etwas')
+    test.speech.hear('erzähl etwas', 'ah')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(test.turns).toHaveLength(1)
+    expect(test.turns[0]!.signal.aborted).toBe(false)
+    test.speech.hear('erzähl etwas', 'ah', 'stopp')
+    expect(test.turns[0]!.signal.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(PAUSE_MS)
+    expect(test.turns).toHaveLength(1)
+  })
+
   it('ends when the browser cannot speak', async () => {
     const test = await speaking()
     test.speech.spoken[0]!.onerror!({} as never)
@@ -315,6 +353,8 @@ describe('turns', () => {
 
 describe('text helpers', () => {
   it('split sentences and remove the echo', () => {
+    expect(withoutLateEcho('um 11', 'Um 10 oder um 11 Uhr?')).toBe('um 11')
+    expect(withoutLateEcho('11 Uhr bitte', 'Um 10 oder um 11 Uhr?')).toBe('bitte')
     expect(takeSentences('Eins. Zwei! Dr', false)).toEqual({ sentences: ['Eins.', 'Zwei!'], rest: 'Dr' })
     expect(takeSentences('...', true)).toEqual({ sentences: [], rest: '' })
     expect(withoutEcho('ein König stop bitte', 'Es war ein König.')).toBe('stop bitte')

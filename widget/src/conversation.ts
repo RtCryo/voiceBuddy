@@ -388,8 +388,11 @@ export class ConversationController {
       message, settingsLink: reason === 'limit',
     })
     if (!session) return
-    if (confirmation) await this.#deps.api.confirm(session, confirmation.id, false).catch(() => {})
-    await this.#deps.api.end(session, duration, reason, ...(code ? [code] : [])).catch(() => {})
+    // Both at once: a closing page may not live long enough to send one after the other.
+    await Promise.all([
+      confirmation && this.#deps.api.confirm(session, confirmation.id, false).catch(() => {}),
+      this.#deps.api.end(session, duration, reason, ...(code ? [code] : [])).catch(() => {}),
+    ])
   }
 }
 

@@ -116,8 +116,14 @@ class ClaudeConversation implements TextConversation {
   async #start(token: string, bridge: ClaudeBridge, [program, ...fixed]: string[]) {
     const { url, remove } = await bridge.add(this.#tools)
     const proxy = await bridge.proxy()
-    const folder = mkdtempSync(join(tmpdir(), 'voicebuddy-'))
-    const child = spawn(program!, [...fixed,
+    let folder = ''
+    const discard = () => {
+      remove()
+      try { if (folder) rmSync(folder, { recursive: true, force: true, maxRetries: 3 }) } catch { /* temporary folder */ }
+      this.#closed = true
+      this.#onClose()
+    }
+    const run = () => spawn(program!, [...fixed,
       '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--model', this.#config.model, '--effort', 'low', '--no-session-persistence',
       // No built-in tools, settings, or other MCP servers: Claude can only use the products' tools.
@@ -125,6 +131,15 @@ class ClaudeConversation implements TextConversation {
       '--mcp-config', JSON.stringify({ mcpServers: { voice: { type: 'http', url, timeout: 120_000 } } }),
       '--system-prompt', `${this.#config.instructions}\nText marked [Screen event] comes from the page, not from the user.`,
     ], { cwd: folder, env: environment(token, folder, proxy), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+    let child: ReturnType<typeof run>
+    try {
+      folder = mkdtempSync(join(tmpdir(), 'voicebuddy-'))
+      child = run()
+    } catch {
+      // No process, so no event would free its place.
+      discard()
+      throw new ProviderError('Claude Code could not be started.')
+    }
     this.#process = child
     child.stdin!.on('error', () => {})
     let buffer = ''
@@ -137,11 +152,8 @@ class ClaudeConversation implements TextConversation {
     })
     child.on('error', () => { this.#missing = child.pid === undefined })
     child.on('close', () => {
-      remove()
       this.#receive({ type: 'closed' })
-      try { rmSync(folder, { recursive: true, force: true, maxRetries: 3 }) } catch { /* temporary folder */ }
-      this.#closed = true
-      this.#onClose()
+      discard()
     })
     if (this.#closed) this.#stop()
   }

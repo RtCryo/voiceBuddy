@@ -116,6 +116,18 @@ describe('Claude conversation', () => {
   })
 })
 
+describe('Claude Code that cannot be started', () => {
+  it('frees its place, so that later conversations still try', async () => {
+    const provider = claudeProvider({ command: ['\0'] })
+    const config = { model: 'claude-haiku-5-5', voice: 'device', instructions: '', tools: [], safetyId: '', language: 'en' }
+    for (let count = 0; count < 5; count++) {
+      const turn = provider.openConversation!(config, 'sk-ant-oat-hidden')
+        .respond([{ type: 'text', text: 'hi' }], [], new AbortController().signal)[Symbol.asyncIterator]()
+      await expect(turn.next()).rejects.toThrow('could not be started')
+    }
+  })
+})
+
 describe('Claude bridge', () => {
   it('leads to the relay for the API host and refuses every other host', async () => {
     const relay = createTcpServer((socket) => { socket.on('error', () => {}); socket.end('relay') })
@@ -156,6 +168,13 @@ async function start(options: { log?: Writable } = {}) {
 }
 
 describe('conversation turns', () => {
+  it('accepts long reports of the screen and long results, but not long speech', async () => {
+    const app = await start()
+    expect((await app.send([say('x'.repeat(8001))])).status).toBe(400)
+    expect((await app.send([{ type: 'note', text: 'x'.repeat(300_000) }])).status).toBe(200)
+    expect((await app.send([{ type: 'result', callId: 'none', output: 'x'.repeat(500_000) }, say('hi')])).status).toBe(200)
+  })
+
   it('streams the text first and all calls at the end, and runs nothing itself', async () => {
     const app = await start()
     expect(app.session.body).toMatchObject({ provider: 'claude', connection: { type: 'text-turns' } })

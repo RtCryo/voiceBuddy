@@ -59,6 +59,7 @@ export function claudeConnection(
       waiting.push({ type: 'text', text: words })
       requestReply()
     },
+    busy: () => running !== undefined || outstanding.size > 0,
     interrupted: stop,
     userSpeaking: events.userSpeaking,
     speaking(active) {

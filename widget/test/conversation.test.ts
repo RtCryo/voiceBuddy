@@ -231,6 +231,17 @@ describe('tool calls', () => {
 })
 
 describe('confirmation', () => {
+  it('reports the end without waiting for the cancellation, as a closing page needs', async () => {
+    const test = setup()
+    test.api.toolCalls.mockResolvedValueOnce(answer({ confirmation }))
+    test.api.confirm.mockReturnValueOnce(new Promise(() => {}))
+    await test.start()
+    await test.calls('calendarbuddy__delete_appointment')
+    void test.controller.end('hidden')
+    expect(test.api.confirm).toHaveBeenCalledOnce()
+    expect(test.api.end).toHaveBeenCalledWith('s1', 0, 'hidden')
+  })
+
   const waiting = async () => {
     const test = setup()
     test.api.toolCalls.mockResolvedValueOnce(answer({ confirmation }))

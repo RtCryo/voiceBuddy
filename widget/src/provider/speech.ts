@@ -29,6 +29,8 @@ export type SpeechEnvironment = {
 export type SpeechEvents = {
   /** The user has finished. `interrupted` is the sentence of the assistant that was cut off. */
   turn(words: string, interrupted?: string): void
+  /** An answer is being fetched or its actions are running. */
+  busy(): boolean
   /** The user stopped the assistant; a turn may follow. */
   interrupted(): void
   userSpeaking(active: boolean): void
@@ -81,6 +83,21 @@ export function withoutEcho(heard: string, spoken: string) {
   return parts.join(' ')
 }
 
+/**
+ * Drops the leading words that repeat the end of what was spoken. The microphone delivers the last
+ * words late; a reply that only reuses words from earlier in the sentence stays.
+ */
+export function withoutLateEcho(heard: string, spoken: string) {
+  const own = wordsOf(spoken)
+  const parts = heard.split(/\s+/).filter(Boolean)
+  for (let count = parts.length; count > 0; count--) {
+    const start = wordsOf(parts.slice(0, count).join(' '))
+    if (start.length <= own.length && start.every((word, index) => word === own[own.length - start.length + index]))
+      return parts.slice(count).join(' ')
+  }
+  return heard
+}
+
 /** Listens all the time, also while speaking, and decides what the user said and when. */
 export class BrowserSpeech {
   readonly #language: string
@@ -110,6 +127,8 @@ export class BrowserSpeech {
   #utterance?: SpeechSynthesisUtterance
   #recent: string[] = []
   #echo = ''
+  /** The microphone picked up the assistant's own words, so it delivers the loudspeaker. */
+  #echoHeard = false
   #silentSince = -Infinity
   #stoppedAnswer = false
   #interruptedSentence?: string
@@ -196,12 +215,15 @@ export class BrowserSpeech {
     const heard = this.#pending()
     if (!heard) return
     if (this.#sentence !== undefined || Date.now() - this.#silentSince < ECHO_TAIL_MS) this.#echo = this.#recent.join(' ')
-    const words = this.#echo ? withoutEcho(heard, this.#echo) : heard
+    const late = this.#sentence === undefined && !this.#echoHeard
+    const words = this.#echo ? (late ? withoutLateEcho : withoutEcho)(heard, this.#echo) : heard
+    if (this.#sentence !== undefined && words !== heard) this.#echoHeard = true
     if (!words) {
       if (this.#results.at(-1)?.final) this.#consume()
       return
     }
-    if (this.#answering) {
+    // Noise must not stop an answer, whether it is being spoken or still awaited.
+    if (this.#answering || (!this.#heard && this.#events.busy())) {
       const own = new Set(wordsOf(this.#echo))
       const spoken = wordsOf(words)
       if (spoken.length < 2 && !spoken.some((word) => STOP_WORDS.has(word) && !own.has(word))) {
@@ -235,6 +257,7 @@ export class BrowserSpeech {
     }
     const interrupted = this.#interruptedSentence
     this.#interruptedSentence = undefined
+    this.#echoHeard = false
     this.#events.turn(words, interrupted)
   }
 

@@ -36,6 +36,8 @@ const END_REASONS = ['button', 'requested', 'silence', 'duration', 'hidden', 'si
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/
 const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/
 const MAX_WORDS = 8000
+/** A turn carries tool results, which can be long lists, and reports of confirmed actions. */
+const MAX_TURN_BYTES = 1024 * 1024
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -56,7 +58,8 @@ function turnInput(value: unknown): TurnInput[] | null {
   const valid = Array.isArray(value) && value.length > 0 && value.length <= 50 && value.every((entry: unknown) => isObject(entry)
     && (entry.type === 'result' ? typeof entry.callId === 'string'
       : (entry.type === 'text' || entry.type === 'note') && typeof entry.text === 'string'
-        && entry.text.trim() !== '' && entry.text.length <= MAX_WORDS))
+        // A note can hold the results of a confirmed action; only the size of the body limits it.
+        && entry.text.trim() !== '' && (entry.type === 'note' || entry.text.length <= MAX_WORDS)))
   return valid ? value as TurnInput[] : null
 }
 
@@ -220,7 +223,7 @@ export function buildApp(dependencies: Dependencies) {
     for (const [kind, count] of Object.entries(tokens)) metrics.tokens.inc({ provider: provider.id, kind }, count)
   }
 
-  app.post('/voice/api/sessions/:id/turns', inConversation(async (request, reply, conversation) => {
+  app.post('/voice/api/sessions/:id/turns', { bodyLimit: MAX_TURN_BYTES }, inConversation(async (request, reply, conversation) => {
     if (!conversation.textTurns)
       return reply.code(409).send({ code: 'no_turns', message: 'This provider answers in the browser.' })
     const input = turnInput(body(request).input)
