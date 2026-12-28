@@ -207,6 +207,12 @@ The owner tried it again in calendarBuddy, in Russian, with the version that log
 
 **Still open from task 6.2:** the daily limit and memory with three conversations at the same time. The records show neither. A deletion of three appointments cannot be confirmed from them.
 
+### Check after the review fixes (2026-12-28)
+
+The container ran the build with the review fixes. The owner reported that they had checked it, without naming a result for any single fix. The records show one conversation with `claude-haiku-5-5`: 24 seconds, four usage records, two tool calls, ended on request, about 0.0005 USD at API prices. The log has no conversation failure, warning, or error, and no `claude -p` process was left afterwards. Container memory peaked at 100 MiB since its start.
+
+The records hold no words, so they cannot show whether a quick reply, an echo, or a noise during thinking happened. The six fixes stay verified by tests only.
+
 ## Open Questions
 
 - Are recognition and interruption good enough in Russian, German, and English on the family's devices? Partly answered by the trials, for Russian in Chrome on one computer.
