@@ -45,6 +45,27 @@ The element uses the product's design tokens (`--color-primary`, `--color-surfac
 reads no product storage. The product's `Content-Security-Policy` and `Permissions-Policy` must allow
 the microphone and the connection to the provider as `homebuddy-voice` states.
 
+### Place the button
+
+The button floats in the lower right corner, and the element reserves room at the end of the page so
+that the button hides no content. A product may change this with CSS custom properties on the element
+or any of its ancestors. All three are optional.
+
+| Property | Default | Sets |
+|---|---|---|
+| `--homebuddy-voice-right` | `16px` | Distance of the button from the right |
+| `--homebuddy-voice-bottom` | `16px` | Distance of the button from the bottom |
+| `--homebuddy-voice-space` | `88px` | Height the element reserves at the end of the page |
+
+```css
+.app-shell { --homebuddy-voice-right: 56px; --homebuddy-voice-bottom: 38px; --homebuddy-voice-space: 0px; }
+```
+
+Write the distances with a unit (`0px`, not `0`), because they are used inside `calc()`. The safe-area
+insets are always added to them. A product that reserves less room must itself make sure that every
+control can be moved out from under the button, for example with padding at the end of its scrolling
+areas. Releases before these properties existed ignore them and keep the defaults.
+
 ## 3. Register it
 
 Add `name=http://<api-container>:8080/mcp` to `VOICEBUDDY_PRODUCTS` in
