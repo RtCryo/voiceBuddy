@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/RtCryo/voiceBuddy/compare/v1.2.0...v1.3.0) (2026-12-28)
+
+
+### Features
+
+* let a product place the voice button ([#9](https://github.com/RtCryo/voiceBuddy/issues/9)) ([91aab96](https://github.com/RtCryo/voiceBuddy/commit/91aab96079626b2d192ef712d1c2ef804c630b52))
+
 ## [1.2.0](https://github.com/RtCryo/voiceBuddy/compare/v1.1.0...v1.2.0) (2026-12-28)
 
 
