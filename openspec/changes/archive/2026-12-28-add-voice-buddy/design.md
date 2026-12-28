@@ -2,7 +2,7 @@
 
 ## Context
 
-The architecture is decided in the [root design](../../../../../openspec/changes/add-homebuddy-voice/design.md): MCP tools with voiceBuddy as the only client (1), SDP relay (2), provider contract (3), OpenAI session configuration (4), widget (5), confirmation (6), Node and SQLite (8), key protection (9), networks and egress (10), limits (11), and observability (12). This document adds only how this repository is built. The contract is the root capability `homebuddy-voice`.
+The architecture is decided in the [root design](../../../../../openspec/changes/archive/2026-12-28-add-homebuddy-voice/design.md): MCP tools with voiceBuddy as the only client (1), SDP relay (2), provider contract (3), OpenAI session configuration (4), widget (5), confirmation (6), Node and SQLite (8), key protection (9), networks and egress (10), limits (11), and observability (12). This document adds only how this repository is built. The contract is the root capability `homebuddy-voice`.
 
 ## Goals / Non-Goals
 
