@@ -1,8 +1,8 @@
-import type { TurnInput } from '../../../shared/types.ts'
+import type { FailureCode, TurnInput } from '../../../shared/types.ts'
 import { BrowserSpeech, type RecognitionClass, type SpeechEnvironment } from './speech.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './types.ts'
 
-const MESSAGES: Record<string, string> = {
+const MESSAGES: Partial<Record<FailureCode, string>> = {
   'not-allowed': 'The microphone is blocked. Allow it for this site in your browser, then press again.',
   'audio-capture': 'No microphone was found.',
   'service-not-allowed': 'Speech recognition is switched off in this browser.',
@@ -10,7 +10,11 @@ const MESSAGES: Record<string, string> = {
   network: 'Speech recognition of this browser cannot be reached.',
   'no-voice': 'This browser could not speak the answer.',
 }
-const messageOf = (error: unknown) => MESSAGES[String(error)] ?? 'Speech recognition does not work in this browser.'
+/** Code and message of an error of the speech functions. */
+const speechFailure = (error: unknown): [FailureCode, string] => {
+  const message = MESSAGES[error as FailureCode]
+  return message ? [error as FailureCode, message] : ['speech-failed', 'Speech recognition does not work in this browser.']
+}
 
 /** The language as a tag with a region, which recognition and voices expect. */
 export function recognitionLanguage(setting: string, browser: string) {
@@ -61,7 +65,7 @@ export function claudeConnection(
       if (active) events.userSpeaking(false)
       events.state(active ? 'speaking' : 'listening')
     },
-    failed: (error) => events.error(messageOf(error)),
+    failed: (error) => events.error(...speechFailure(error)),
   }, env)
 
   function stop() {
@@ -96,7 +100,7 @@ export function claudeConnection(
       for await (const event of answer) {
         if (controller.signal.aborted) return
         if (event.type === 'text') speech.say(event.text)
-        else if (event.type === 'error') return events.error(event.message)
+        else if (event.type === 'error') return events.error('turn-failed', event.message)
         else {
           done = true
           running = undefined
@@ -108,21 +112,22 @@ export function claudeConnection(
           else if (replyWanted) requestReply()
         }
       }
-      if (!done && !controller.signal.aborted) events.error()
+      if (!done && !controller.signal.aborted) events.error('turn-lost')
     } catch (error) {
       if (controller.signal.aborted) return
       running = undefined
       // Not `instanceof ApiError`: this chunk must not import the entry script.
       const { code, message } = error as { code?: unknown; message: string }
       if (code === 'limit_reached') events.limit()
-      else events.error(typeof code === 'string' ? message : undefined)
+      else if (typeof code === 'string') events.error('turn-refused', message)
+      else events.error('turn-lost')
     }
   }
 
   return {
     async connect(_media, ask) {
       // Before the session: without a microphone none is opened.
-      try { await speech.start() } catch (error) { return events.error(messageOf(error)) }
+      try { await speech.start() } catch (error) { return events.error(...speechFailure(error)) }
       if (closed) return
       const answer = await ask({ type: 'text-turns', language })
       if (answer.type !== 'text-turns') throw new Error('Unexpected connection type')

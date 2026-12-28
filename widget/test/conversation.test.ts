@@ -171,8 +171,9 @@ describe('ending', () => {
 
     const lost = setup()
     await lost.start()
-    lost.connection.events.error()
+    lost.connection.events.error('connection-lost')
     await flush()
+    expect(lost.api.end).toHaveBeenCalledWith('s1', 0, 'connection', 'connection-lost')
     expect(lost.controller.view).toMatchObject({ state: 'error', message: 'The connection was lost.' })
     lost.released()
   })
@@ -180,10 +181,10 @@ describe('ending', () => {
   it('shows the reason that the provider names, and ends at a limit measured by voiceBuddy', async () => {
     const failed = setup()
     await failed.start()
-    failed.connection.events.error('Claude is overloaded.')
+    failed.connection.events.error('turn-failed', 'Claude is overloaded.')
     await flush()
     expect(failed.controller.view).toMatchObject({ state: 'error', message: 'Claude is overloaded.' })
-    expect(failed.api.end).toHaveBeenCalledWith('s1', 0, 'error')
+    expect(failed.api.end).toHaveBeenCalledWith('s1', 0, 'error', 'turn-failed')
     failed.released()
 
     const limited = setup()

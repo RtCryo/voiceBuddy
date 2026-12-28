@@ -104,6 +104,6 @@ describe('OpenAI connection', () => {
   it('reports a lost connection', async () => {
     const test = await connected()
     test.channel.onclose!()
-    expect(test.handlers.error).toHaveBeenCalled()
+    expect(test.handlers.error).toHaveBeenCalledWith('connection-lost')
   })
 })

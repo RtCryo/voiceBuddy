@@ -1,4 +1,4 @@
-import type { Connection, Offer, ToolCall, ToolDefinition, TurnEvent, TurnInput, Usage } from '../../../shared/types.ts'
+import type { Connection, FailureCode, Offer, ToolCall, ToolDefinition, TurnEvent, TurnInput, Usage } from '../../../shared/types.ts'
 
 export type ConnectionEvents = {
   state(state: 'listening' | 'speaking'): void
@@ -10,7 +10,7 @@ export type ConnectionEvents = {
   /** The daily limit is reached, reported by a provider whose usage voiceBuddy measures. */
   limit(): void
   /** The conversation cannot continue. Without a message, the connection is lost. */
-  error(message?: string): void
+  error(code: FailureCode, message?: string): void
 }
 
 /** What a provider may need besides the events. */

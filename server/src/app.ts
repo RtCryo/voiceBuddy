@@ -2,8 +2,9 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest, LogController } from 'fastify'
-import type {
-  PageAction, SessionRequest, SettingsView, ToolCall, TurnEvent, TurnInput, Usage, VoiceConfig,
+import {
+  FAILURE_CODES, type FailureCode, type PageAction, type SessionRequest, type SettingsView, type ToolCall, type TurnEvent, type TurnInput,
+  type Usage, type VoiceConfig,
 } from '../../shared/types.ts'
 import type { Account, Verify } from './auth.ts'
 import { type Conversation, Conversations, RESERVED_TOOLS } from './conversations.ts'
@@ -284,11 +285,16 @@ export function buildApp(dependencies: Dependencies) {
   }))
 
   app.post('/voice/api/sessions/:id/end', inConversation(async (request, reply, conversation) => {
-    const { durationSeconds, reason } = body(request)
+    const { durationSeconds, reason, code } = body(request)
     if (!Number.isInteger(durationSeconds) || !END_REASONS.includes(String(reason)))
       return reply.code(400).send({ message: 'Invalid end report.' })
     if (usage.endSession(conversation.id, Math.max(0, Math.min(durationSeconds as number, 3600)), String(reason))) {
       metrics.sessionEnds.inc({ product: conversation.product, provider: conversation.provider, reason: String(reason) })
+      // The code comes from the browser, so nothing outside the fixed list reaches the log.
+      if (reason === 'error' || reason === 'connection') request.log.warn({
+        trace: traceId(), product: conversation.product, provider: conversation.provider, reason,
+        code: FAILURE_CODES.includes(code as FailureCode) ? code : 'unknown',
+      }, 'conversation failed')
     }
     // Usage of the last response may still arrive, so the conversation only loses its pending actions.
     conversation.pending = undefined

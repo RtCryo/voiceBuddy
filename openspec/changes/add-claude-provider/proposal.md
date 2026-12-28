@@ -35,6 +35,7 @@ None.
 - `usage-limits`: Usage recorded by voiceBuddy when it calls the model itself.
 - `voice-widget`: Notice per kind of provider, and a check of the browser's abilities.
 - `settings-service`: Notes on the token and on browser speech.
+- `observability`: A code in the log for conversations that fail in the browser.
 - `compose-deployment`: Second relay port for `api.anthropic.com`, and Claude Code in the image.
 
 ## Impact

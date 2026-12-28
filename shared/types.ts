@@ -142,3 +142,13 @@ export type UsageView = {
   dailyLimitUsd: number
   days: { day: string; product: string; usd: number; conversations: number }[]
 }
+
+/**
+ * Why a conversation failed in the browser. The server logs only these codes, never other text.
+ * The first five are the names that browsers use for errors of speech recognition.
+ */
+export const FAILURE_CODES = [
+  'not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'network',
+  'no-voice', 'speech-failed', 'turn-refused', 'turn-failed', 'turn-lost', 'connection-lost',
+] as const
+export type FailureCode = typeof FAILURE_CODES[number]

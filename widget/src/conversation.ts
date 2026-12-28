@@ -1,4 +1,4 @@
-import { CANCEL_TOOL, type Confirmation, END_TOOL, type PageAction, type ToolCall, type Usage, type VoiceConfig } from '../../shared/types.ts'
+import { CANCEL_TOOL, type Confirmation, END_TOOL, type FailureCode, type PageAction, type ToolCall, type Usage, type VoiceConfig } from '../../shared/types.ts'
 import { ApiError, type VoiceApi } from './api.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './provider/types.ts'
 
@@ -172,8 +172,8 @@ export class ConversationController {
       toolCalls: (calls) => { if (generation === this.#generation) void this.#toolCalls(calls, generation) },
       usage: (usage) => { if (generation === this.#generation) void this.#usage(usage, generation) },
       limit: () => { if (generation === this.#generation) this.#endSoon('limit') },
-      error: (message) => {
-        if (generation === this.#generation) void this.end(message === undefined ? 'connection' : 'error', message)
+      error: (code, message) => {
+        if (generation === this.#generation) void this.end(message === undefined ? 'connection' : 'error', message, code)
       },
     }
     const options: ConnectionOptions = {
@@ -373,7 +373,7 @@ export class ConversationController {
   }
 
   /** Ends the conversation from any state; unconfirmed actions are discarded. */
-  async end(reason: EndReason, message = END_MESSAGES[reason] ?? ''): Promise<void> {
+  async end(reason: EndReason, message = END_MESSAGES[reason] ?? '', code?: FailureCode): Promise<void> {
     if (!this.active && this.#view.state !== 'notice') return
     const session = this.#session
     const confirmation = this.#view.confirmation
@@ -389,7 +389,7 @@ export class ConversationController {
     })
     if (!session) return
     if (confirmation) await this.#deps.api.confirm(session, confirmation.id, false).catch(() => {})
-    await this.#deps.api.end(session, duration, reason).catch(() => {})
+    await this.#deps.api.end(session, duration, reason, ...(code ? [code] : [])).catch(() => {})
   }
 }
 

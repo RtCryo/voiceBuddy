@@ -19,6 +19,7 @@ Work on the branch `add-claude-provider`. Calls to the real Claude use the owner
 - [x] 2.6 Record usage on the server and refuse widget reports for these conversations. Verify the `usage-limits` scenarios, with cached tokens and an aborted turn.
 - [x] 2.7 End the process at the end and by timer. Verify with a fake clock, and search logs, metrics, and the database for words of a Claude conversation.
 - [x] 2.8 Update `instructions.ts` for text that is read aloud and for the recognition language, register the adapter in `main.ts`, and return `speech` and `language` from `/config`. Verify with the instruction and settings tests.
+- [x] 2.9 Log a code when a conversation fails in the browser. Verify that every code comes from the fixed list and that other text is not logged.
 
 ## 3. Widget
 

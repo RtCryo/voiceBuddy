@@ -1,5 +1,5 @@
 import type {
-  ConfirmResponse, SessionRequest, SessionResponse, ToolCall, ToolCallsResponse, TurnEvent, TurnInput, Usage, VoiceConfig,
+  ConfirmResponse, FailureCode, SessionRequest, SessionResponse, ToolCall, ToolCallsResponse, TurnEvent, TurnInput, Usage, VoiceConfig,
 } from '../../shared/types.ts'
 
 export class ApiError extends Error {
@@ -55,8 +55,8 @@ export function voiceApi(getToken: () => string | null | undefined, send: typeof
       call<ConfirmResponse>(`/sessions/${session}/confirmations/${confirmation}`, { confirm }),
     usage: (session: string, seq: number, usage: Usage) =>
       call<{ limitReached: boolean }>(`/sessions/${session}/usage`, { seq, usage }),
-    end: (session: string, durationSeconds: number, reason: string) =>
-      call<object>(`/sessions/${session}/end`, { durationSeconds, reason }, { keepalive: true }),
+    end: (session: string, durationSeconds: number, reason: string, code?: FailureCode) =>
+      call<object>(`/sessions/${session}/end`, { durationSeconds, reason, code }, { keepalive: true }),
     turn: async (session: string, input: TurnInput[], signal: AbortSignal) =>
       turnEvents((await request(`/sessions/${session}/turns`, { input }, { signal })).body!),
   }

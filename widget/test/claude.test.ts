@@ -77,13 +77,21 @@ describe('listening', () => {
     expect(recognitionLanguage('de', 'en-US')).toBe('de-DE')
   })
 
+  it('names an error without a known code', async () => {
+    const speech = fakeSpeech()
+    vi.spyOn(speech.env.Recognition.prototype, 'start').mockImplementation(() => { throw new DOMException('private words', 'InvalidStateError') })
+    const error = vi.fn()
+    await claudeConnection({ error } as never, { language: 'de', turn: vi.fn() }, speech.env).connect(undefined, vi.fn())
+    expect(error).toHaveBeenCalledWith('speech-failed', 'Speech recognition does not work in this browser.')
+  })
+
   it('opens no session when the microphone is denied', async () => {
     const speech = fakeSpeech({ denied: 'not-allowed' })
     const error = vi.fn()
     const open = vi.fn()
     await claudeConnection({ error } as never, { language: 'de', turn: vi.fn() }, speech.env).connect(undefined, open)
     expect(open).not.toHaveBeenCalled()
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('microphone is blocked'))
+    expect(error).toHaveBeenCalledWith('not-allowed', expect.stringContaining('microphone is blocked'))
   })
 
   it('starts again when the browser ends recognition, and keeps the words', async () => {
@@ -104,10 +112,10 @@ describe('listening', () => {
     for (let count = 0; count < 3; count++) fail('network')
     expect(test.handlers.error).not.toHaveBeenCalled()
     fail('network')
-    expect(test.handlers.error).toHaveBeenCalledWith('Speech recognition of this browser cannot be reached.')
+    expect(test.handlers.error).toHaveBeenCalledWith('network', 'Speech recognition of this browser cannot be reached.')
     const other = await connected()
     other.speech.recognition.onerror!({ error: 'language-not-supported' })
-    expect(other.handlers.error).toHaveBeenCalledWith('Speech recognition of this browser does not know this language.')
+    expect(other.handlers.error).toHaveBeenCalledWith('language-not-supported', 'Speech recognition of this browser does not know this language.')
   })
 
   it('treats words after a short pause as a continuation', async () => {
@@ -189,7 +197,7 @@ describe('speaking', () => {
     test.speech.spoken[0]!.onerror!({} as never)
     expect(test.handlers.error).not.toHaveBeenCalled()
     test.speech.spoken[1]!.onerror!({} as never)
-    expect(test.handlers.error).toHaveBeenCalledWith('This browser could not speak the answer.')
+    expect(test.handlers.error).toHaveBeenCalledWith('no-voice', 'This browser could not speak the answer.')
   })
 })
 
@@ -250,13 +258,25 @@ describe('turns', () => {
     const failed = await connected()
     await failed.say('hallo du')
     await failed.answer({ type: 'error', message: 'Claude is overloaded.' })
-    expect(failed.handlers.error).toHaveBeenCalledWith('Claude is overloaded.')
+    expect(failed.handlers.error).toHaveBeenCalledWith('turn-failed', 'Claude is overloaded.')
 
     const lost = await connected()
     await lost.say('hallo du')
     lost.turns[0]!.end()
     await flush()
-    expect(lost.handlers.error).toHaveBeenCalledWith()
+    expect(lost.handlers.error).toHaveBeenCalledWith('turn-lost')
+
+    const offline = await connected({ accept: false })
+    await offline.say('hallo du')
+    offline.turns[0]!.fail(new TypeError('Failed to fetch'))
+    await flush()
+    expect(offline.handlers.error).toHaveBeenCalledWith('turn-lost')
+
+    const rejected = await connected({ accept: false })
+    await rejected.say('hallo du')
+    rejected.turns[0]!.fail(new ApiError(409, 'no_turns', 'Not possible.'))
+    await flush()
+    expect(rejected.handlers.error).toHaveBeenCalledWith('turn-refused', 'Not possible.')
   })
 
   it('stops everything when closed', async () => {

@@ -55,7 +55,7 @@ export function openAiConnection(
       send({ type: 'response.create' })
     }
   }
-  const lost = () => { if (!closed) events.error() }
+  const lost = () => { if (!closed) events.error('connection-lost') }
 
   const receive = (event: ServerEvent) => {
     switch (event.type) {

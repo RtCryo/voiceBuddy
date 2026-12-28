@@ -79,6 +79,10 @@ voiceBuddy records each answer from the numbers in Claude Code's output, with it
 
 The subscription is not billed per token. The amounts at API prices keep the daily limit meaningful as a brake; the subscription's own limits apply in addition and are reported when reached. Cache writes are priced as normal input.
 
+### 5a. Failures in the browser leave a code in the log
+
+Recognition and speech output run in the browser, so the server cannot see why they fail. The report at the end of a conversation carries a code from `FAILURE_CODES` in `shared/types.ts`, and the server writes it to the log with product and provider. The browser is not trusted to send only codes: anything else becomes `unknown`. A failure before the session is opened, such as a denied microphone, is only shown to the user, because there is no conversation to report on.
+
 ### 6. Browser speech
 
 - **Recognition:** `SpeechRecognition` or `webkitSpeechRecognition`, continuous, with interim results, restarted when the browser ends it. Compatibility data (MDN, 2026-12-28) lists Chrome, Edge, and Safari with the prefix, and Firefox from version 160. The widget checks for the function, never for a browser name.
@@ -108,7 +112,7 @@ nginx gets `listen 8444` and a `$server_port` map entry for `api.anthropic.com`;
 - [The subscription's limits are shared with the owner's other work] → A reached limit is named; OpenAI remains available.
 - [Other people use the assistant on the owner's subscription] → The settings page and README say that it is for personal use. voiceBuddy cannot tell who speaks.
 - [The token expires after a year] → The message for a rejected token names the command for a new one.
-- [Memory of the processes] → At most three. Measured on 2026-12-28 in the container with a rejected token: the peak with three processes was 184 MiB, so the limit is 768 MiB. Long conversations with a valid token are measured in task 6.2.
+- [Memory of the processes] → At most three. Measured on 2026-12-28 in the container with a rejected token: the peak with three processes was 184 MiB, so the limit is 768 MiB. With a valid token and one conversation at a time the peak was 228 MiB. Three conversations with a valid token are measured in task 6.2.
 - [Providers sit behind shared content networks] → The check on 2026-12-28 showed that the relay with a fixed host alone also reached other sites of the same network when the client named them. The relay therefore reads the server name (`ssl_preread`) and closes every connection whose name is not the host of the port.
 - [The subscription has its own privacy settings, such as use for training] → Named in the README; the owner controls them at claude.ai.
 
@@ -163,6 +167,23 @@ Changed in the trial page: recognition restarts after a `network` error while th
 **Not tested in either trial:** German, English, phones and tablets, Safari, Edge, Claude Sonnet 5.6, adding a tool with `inline-tools-2026-09-15`, prompt caching through the API, and the API's own response times.
 
 **Decision of the owner (2026-12-28):** implement Claude, without an API key, with the owner's subscription, on a server that is personal to the owner. The owner was told that Claude answered more slowly than OpenAI. Languages, devices, and models that were not tried remain open.
+
+### Trial in the local stack (2026-12-28)
+
+The built image ran in the owner's local stack with a token from `claude setup-token`, Claude Haiku 5.5, and Russian as the answer language. The owner spoke with it from calendarBuddy and reports that it works. The numbers come from voiceBuddy's records, which hold no words; which commands were spoken is not recorded, and response times were not measured.
+
+| Conversation | Duration | Answers of Claude | Result |
+|---|---|---|---|
+| 1 | 4 s | none | Ended with an error before the first turn |
+| 2 | 21 s | 2 | Ended with the button |
+| 3 | 49 s | 7 | Ended with the button |
+
+- **Sign-in and relay:** the token works from the container through port 8444. The two conversations also ran three tool calls through voiceBuddy.
+- **Usage:** the nine answers would cost 0.0017 USD at API prices. An answer read 4,920 to 6,129 input tokens; after the first one, most of them came from the cache.
+- **Memory:** the peak of the container was 228 MiB of 768 MiB, with one conversation at a time. No process of these conversations remained after they ended.
+- **Error in conversation 1:** the browser reported it about three seconds after the session was opened, and no turn had been sent, so Claude was not involved. voiceBuddy did not record the reason, so it is unknown; since this trial, the log names a code for such errors (decision 5a). The next attempt, after the page was loaded again, worked.
+
+**Still open from task 6.2:** deleting three appointments with confirmation, a spoken "yes", the daily limit, and memory with three conversations at the same time.
 
 ## Open Questions
 

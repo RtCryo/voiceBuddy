@@ -61,7 +61,8 @@ cannot be redirected to another host.
 SQLite in the volume `voicebuddy-data`: settings, provider keys and tokens (AES-256-GCM, key derived from
 `VOICEBUDDY_SECRETS_KEY`), prices, product switches, sessions, and token counts with estimated cost.
 Usage older than 13 months is deleted. No audio, transcripts, tool arguments, tool results, or tokens
-are stored or logged. Open conversations and pending confirmations are held in memory only, so a
+are stored or logged. When a conversation fails in the browser, the log line `conversation failed` names a
+code from a fixed list, for example `network` for speech recognition that cannot be reached. Open conversations and pending confirmations are held in memory only, so a
 restart ends them. The words of a Claude conversation exist only in the memory of its process, which ends
 with the conversation or one minute after the maximum duration.
 
