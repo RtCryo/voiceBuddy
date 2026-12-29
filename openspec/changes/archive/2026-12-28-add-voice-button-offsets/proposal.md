@@ -2,7 +2,7 @@
 
 ## Why
 
-The widget always reserves 88 px at the end of the page. In a product that fills the window, such as calendarBuddy after its redesign, this is an empty strip below the content. The root change [`refine-voice-button-placement`](../../../../../openspec/changes/refine-voice-button-placement/proposal.md) lets a product set the button's placement; this change implements it.
+The widget always reserves 88 px at the end of the page. In a product that fills the window, such as calendarBuddy after its redesign, this is an empty strip below the content. The root change [`refine-voice-button-placement`](../../../../../openspec/changes/archive/2026-12-29-refine-voice-button-placement/proposal.md) lets a product set the button's placement; this change implements it.
 
 ## What Changes
 
