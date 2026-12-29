@@ -2,7 +2,7 @@
 
 ## Context
 
-`widget/src/styles.ts` fixes the host's height at 88 px and the dock at `calc(16px + env(safe-area-inset-…))`. The contract is in the root change [`refine-voice-button-placement`](../../../../../openspec/changes/refine-voice-button-placement/design.md).
+`widget/src/styles.ts` fixes the host's height at 88 px and the dock at `calc(16px + env(safe-area-inset-…))`. The contract is in the root change [`refine-voice-button-placement`](../../../../../openspec/changes/archive/2026-12-29-refine-voice-button-placement/design.md).
 
 ## Decisions
 
