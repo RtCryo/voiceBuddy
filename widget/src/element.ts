@@ -1,3 +1,4 @@
+import { automaticVoice, preferredVoice } from '../../shared/voices.ts'
 import { type VoiceApi, voiceApi } from './api.ts'
 import { ConversationController, type Dependencies, type Registration, type View } from './conversation.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './provider/types.ts'
@@ -22,17 +23,35 @@ async function connectProvider(provider: string, events: ConnectionEvents, optio
 }
 
 const speech: Dependencies['speech'] = {
-  supported: () => ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window) && 'speechSynthesis' in window,
+  supported: (recognition) => 'speechSynthesis' in window && (recognition === 'tinyasr'
+    ? ['WebAssembly', 'Worker', 'AudioContext', 'AudioWorkletNode', 'DecompressionStream'].every((name) => name in window)
+      && navigator.mediaDevices !== undefined && globalThis.crypto?.subtle !== undefined
+    : 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window),
   // Safari speaks later only if something was spoken during the press.
   unlock: () => speechSynthesis.speak(new SpeechSynthesisUtterance('')),
+  online: (language, preferred) => {
+    const voices = speechSynthesis.getVoices()
+    return (preferredVoice(voices, language, preferred) ?? automaticVoice(voices, language))?.localService === false
+  },
+}
+
+/** The engine, its worker, and the model are loaded only for a conversation that uses them. */
+const onDevice: Dependencies['onDevice'] = () => {
+  const context = new AudioContext()
+  void context.resume().catch(() => {})
+  return {
+    load: async (language, signal, progress) =>
+      (await import('./speech/tinyasr.ts')).tinyAsr(context, language, signal, progress),
+    discard: () => void context.close().catch(() => {}),
+  }
 }
 
 const consent: Dependencies['consent'] = {
-  given: (provider) => {
-    try { return localStorage.getItem(`homebuddy-voice-consent:${provider}`) === 'yes' } catch { return false }
+  given: (recipients) => {
+    try { return localStorage.getItem(`homebuddy-voice-consent:${recipients}`) === 'yes' } catch { return false }
   },
-  give: (provider) => {
-    try { localStorage.setItem(`homebuddy-voice-consent:${provider}`, 'yes') } catch { /* asked again next time */ }
+  give: (recipients) => {
+    try { localStorage.setItem(`homebuddy-voice-consent:${recipients}`, 'yes') } catch { /* asked again next time */ }
   },
 }
 
@@ -60,6 +79,7 @@ export class HomebuddyVoice extends HTMLElement {
       getMedia: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
       consent,
       speech,
+      onDevice,
       ...this.overrides,
       api: this.#api,
       render: (view) => this.#render(view),
@@ -140,10 +160,7 @@ export class HomebuddyVoice extends HTMLElement {
     status.hidden = !message
 
     if (view.state === 'notice') {
-      parts.noticeText.textContent = view.browserSpeech
-        ? 'When you talk to the assistant, your browser turns your speech into text and may send the audio to its manufacturer. '
-          + `The text and the data the assistant looks up are sent to ${view.providerName}.`
-        : `When you talk to the assistant, your speech and the data it looks up are sent to ${view.providerName}.`
+      parts.noticeText.textContent = noticeText(view)
       open(notice)
     } else close(notice)
 
@@ -166,6 +183,18 @@ export class HomebuddyVoice extends HTMLElement {
       }
     } else close(confirm)
   }
+}
+
+/** Names everyone who receives something of the conversation. */
+function noticeText({ providerName, browserSpeech, onDeviceMegabytes, onlineVoice }: View) {
+  const text = `The text and the data the assistant looks up are sent to ${providerName}.`
+  const speech = browserSpeech
+    ? `When you talk to the assistant, your browser turns your speech into text and may send the audio to its manufacturer. ${text}`
+    : onDeviceMegabytes
+      ? 'When you talk to the assistant, your speech is turned into text on this device, and the audio stays here. '
+        + `Before the first conversation the device loads about ${onDeviceMegabytes} MB for this. ${text}`
+      : `When you talk to the assistant, your speech and the data it looks up are sent to ${providerName}.`
+  return onlineVoice ? `${speech} The voice that answers works online: the text of the answers may be sent to its maker.` : speech
 }
 
 /** The settings web service: voice.<domain> next to the product's own host. */

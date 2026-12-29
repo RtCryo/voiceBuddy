@@ -16,3 +16,6 @@ coverage/
 *.sqlite*
 .idea/
 .vscode/
+
+# Speech recognition files, fetched by scripts/fetch-asr.mjs
+/asr/

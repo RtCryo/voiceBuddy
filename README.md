@@ -21,19 +21,24 @@ scripts/homebuddy.sh up
 Then open `https://voice.homebuddy.home.arpa`, sign in, and set up a provider. The daily limit
 defaults to 1.00 USD.
 
+The settings offer two modes: **All in one (OpenAI)**, where one model hears and speaks, and **Composed**,
+where each device recognizes speech, Claude answers as text, and the browser speaks. In the composed mode
+the recognition is the browser's own or [TinyASR](docs/on-device-recognition.md), which keeps the audio on
+the device and loads about 36 MB before the first conversation (English, Russian, Ukrainian, German, French).
+
 | | OpenAI | Claude (Anthropic) |
 |---|---|---|
 | Signs in with | API key, billed by use | Token of your own Claude subscription, uses its limits |
-| Hears and speaks | The provider | The browser of each device (Chrome, Edge, Safari, recent Firefox) |
-| Receives audio | OpenAI | No homeBuddy container and not Anthropic, but possibly the browser's manufacturer |
+| Hears and speaks | The provider | Each device: the browser's recognition (Chrome, Edge, Safari, recent Firefox) or TinyASR; the browser's voice |
+| Receives audio | OpenAI | With TinyASR nobody; with the browser's recognition possibly the browser's manufacturer |
 | Receives text and looked-up data | OpenAI | Anthropic |
 
 ### Claude with your subscription
 
 1. On a computer with [Claude Code](https://code.claude.com/docs/en/setup), run `claude setup-token` and approve it in the
    browser. The token is valid for one year. Do not share it or commit it.
-2. In the voice settings, select Claude, save, and enter the token.
-3. Choose the answer language. With "Automatic", only the language of the browser is recognized.
+2. In the voice settings under **Voice model**, select the composed mode, enter the token below the model, and save.
+3. Choose the language under **Conversation**. With "Automatic", only the language of the browser is recognized.
 
 The subscription is for your own use. Anthropic's
 [terms](https://code.claude.com/docs/en/legal-and-compliance) do not allow using it on behalf of other people. The costs

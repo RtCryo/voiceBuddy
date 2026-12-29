@@ -11,14 +11,25 @@ browser ── product UI /voice/ ──► voicebuddy-app ──MCP──► pr
    └────────────── audio and events (WebRTC) ──────────────► OpenAI
 ```
 
+There are two modes. In the all-in-one mode one model hears, thinks, and speaks (OpenAI). In the composed
+mode the steps are chosen one by one: recognition on the device, an assistant that works with text (Claude),
+and the voice of the browser. The settings keep the choice of each mode, and the active one decides which
+provider, key, and prices a conversation uses.
+
 With OpenAI, the browser sends audio straight to the provider. voiceBuddy sends the offer with the key and the
 session configuration, so the browser never sees the key.
 
-Claude works with text. The browser recognizes speech and speaks the answers; the widget sends each turn
+Claude works with text. The device recognizes speech and speaks the answers; the widget sends each turn
 to `POST /voice/api/sessions/{id}/turns`, and voiceBuddy passes it to one Claude Code process per
 conversation, signed in with the owner's subscription token. Claude Code sees the tools of the
 conversation through an MCP endpoint on the loopback interface and has no others. Its requests wait there
 until the widget has run the calls the usual way and sent the results with the next turn.
+
+In the widget, [dialogue.ts](../widget/src/speech/dialogue.ts) decides when a turn ends and what interrupts
+an answer. It hears through a `Recognizer`: the browser's speech recognition, which may send audio to the
+browser's manufacturer, or [TinyASR](on-device-recognition.md), which runs in a worker of the page. The
+engine and its models come from voiceBuddy under `/voice/asr/`; recognition adds no container, port, or
+egress.
 
 The browser also chooses the voice for Claude, because only it knows its voices. The settings hold a list of
 preferred voices per language (`browserVoices`), and `GET /voice/api/config` gives it to the widget. A
@@ -77,7 +88,7 @@ with the conversation or one minute after the maximum duration.
 ## A conversation
 
 1. The widget asks `GET /voice/api/config`, shows the first-use notice, and opens the microphone. For Claude
-   the browser's speech recognition opens it.
+   the recognition opens it; TinyASR's files are loaded before that.
 2. `POST /voice/api/sessions` loads the current product's tools and context over MCP and opens the
    provider session with the user's settings.
 3. The provider asks for tool calls; the widget posts them; voiceBuddy calls the product with the

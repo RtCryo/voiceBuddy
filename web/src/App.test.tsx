@@ -6,7 +6,10 @@ import { App } from './App.tsx'
 
 const view: SettingsView = {
   settings: {
-    version: 3, enabled: true, provider: 'openai', model: 'gpt-realtime-2.1-mini', voice: 'marin', browserVoices: {}, language: 'auto',
+    version: 3, enabled: true, mode: 'realtime',
+    realtime: { provider: 'openai', model: 'gpt-realtime-2.1-mini', voice: 'marin' },
+    composed: { recognition: 'browser', assistant: 'claude', model: 'claude-haiku-5-5', speech: 'browser' },
+    browserVoices: {}, language: 'auto',
     silenceTimeoutSeconds: 30, maxDurationSeconds: 600, dailyLimitUsd: 1, timeZone: 'Europe/Berlin',
     changedBy: 'ada@example.test', changedAt: '2026-12-27T10:00:00Z',
   },
@@ -53,6 +56,12 @@ async function signedIn() {
   await screen.findByText('OpenAI API key')
 }
 
+/** Follows a link of the sidebar and waits for its page. */
+async function open(page: 'Voice model' | 'Conversation' | 'Products' | 'Costs') {
+  fireEvent.click(screen.getByRole('link', { name: new RegExp(`^${page}`) }))
+  await screen.findByRole('heading', { level: 1, name: page })
+}
+
 describe('settings web service', () => {
   it('signs in with the homeBuddy account', async () => {
     render(<App />)
@@ -64,23 +73,48 @@ describe('settings web service', () => {
     expect(requests.find((request) => request.key === 'GET /api/settings')!.authorization).toBe('Bearer signed-token')
   })
 
-  it('shows status, costs, and who changed the settings, without accessibility violations', async () => {
+  it('shows status, products, costs, and who changed the settings, without accessibility violations', async () => {
     await signedIn()
     expect(screen.getByText('Voice control is not set up: no API key is saved.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /^Voice model\s*\(not ready\)/ })).toBeTruthy()
     expect(screen.getByText(/Last changed by ada@example.test/)).toBeTruthy()
+    expect(await violations()).toEqual([])
+    await open('Conversation')
+    expect(await violations()).toEqual([])
+    await open('Products')
     expect(screen.getByText('Not reachable')).toBeTruthy()
     expect(await violations()).toEqual([])
-    fireEvent.click(screen.getByRole('link', { name: 'Usage' }))
-    await screen.findByText('Daily limit')
+    await open('Costs')
+    expect(screen.getByText('Daily limit')).toBeTruthy()
     expect(screen.getByRole('cell', { name: '$0.056' })).toBeTruthy()
+    expect(screen.getByText(/Prices used for estimates/)).toBeTruthy()
     expect(await violations()).toEqual([])
   })
 
-  it('loads the costs again when the usage view is opened', async () => {
+  it('loads the costs again when their page is opened, also by the former address', async () => {
     await signedIn()
     routes['GET /api/usage'] = () => [200, { ...usage, todayUsd: 0.5 }]
-    fireEvent.click(screen.getByRole('link', { name: 'Usage' }))
+    act(() => { window.location.hash = '#/usage' })
     await screen.findByText('$0.50')
+    expect(screen.getByRole('heading', { level: 1, name: 'Costs' })).toBeTruthy()
+  })
+
+  it('takes the token next to the selected model, before the mode is saved, and tests that one', async () => {
+    const saved = { ...view, providers: [view.providers[0], { ...view.providers[1], key: { set: true, last4: 'wxyz' } }] }
+    routes['PUT /api/settings/keys/claude'] = () => [200, saved]
+    routes['POST /api/settings/test'] = () => [200, { ok: true, message: 'Claude accepts the subscription token.' }]
+    await signedIn()
+    change('Mode', 'composed')
+    const field = screen.getByLabelText('Subscription token')
+    fireEvent.change(field, { target: { value: 'token-wxyz' } })
+    // Enter saves the token and not the form around it.
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await screen.findByText(/The saved subscription token ends in wxyz/)
+    expect(requests.some((request) => request.key === 'PUT /api/settings')).toBe(false)
+    expect(valueOf('Mode')).toBe('composed')
+    fireEvent.click(screen.getByRole('button', { name: 'Test subscription token' }))
+    await screen.findByText('Claude accepts the subscription token.')
+    expect(requests.at(-1)!.body).toEqual({ provider: 'claude', model: 'claude-haiku-5-5' })
   })
 
   it('sends the key once and clears the field', async () => {
@@ -94,28 +128,71 @@ describe('settings web service', () => {
     expect(document.body.textContent).not.toContain('sk-test')
   })
 
+  const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  const valueOf = (label: string) => screen.getByLabelText<HTMLSelectElement>(label).value
+
   it('explains what Claude needs before the settings are saved', async () => {
     routes['PUT /api/settings'] = (body) => [200, { ...view, settings: { ...body as SettingsView['settings'], version: 4 } }]
     await signedIn()
     expect(screen.queryByText(/may send the audio to its manufacturer/)).toBeNull()
-    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'claude' } })
+    fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'composed' } })
     expect(screen.getByText(/may send the audio to its manufacturer/)).toBeTruthy()
-    expect(screen.getByText(/only the language of the browser is recognized and spoken/)).toBeTruthy()
     expect(screen.getByText(/Run "claude setup-token"/)).toBeTruthy()
     expect(await violations()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await screen.findByText('Claude (Anthropic) subscription token')
-    expect(requests.at(-1)!.body).toMatchObject({ provider: 'claude', model: 'claude-haiku-5-5', voice: 'device' })
+    await screen.findByText('Saved. It applies to the next conversation.')
+    expect(requests.at(-1)!.body).toMatchObject({ mode: 'composed', composed: { assistant: 'claude', model: 'claude-haiku-5-5' } })
     expect(screen.getByLabelText('Subscription token')).toBeTruthy()
+  })
+
+  it('keeps the choices of each mode while switching, before saving', async () => {
+    await signedIn()
+    expect(screen.queryByLabelText('Speech recognition')).toBeNull()
+    change('Mode', 'composed')
+    change('Speech recognition', 'tinyasr')
+    change('Mode', 'realtime')
+    expect(valueOf('Model')).toBe('gpt-realtime-2.1-mini')
+    expect(screen.queryByLabelText('Speech recognition')).toBeNull()
+    change('Mode', 'composed')
+    expect(valueOf('Speech recognition')).toBe('tinyasr')
+    expect(valueOf('Assistant')).toBe('claude')
+    // The token belongs to the selected mode.
+    expect(screen.getByText('Claude (Anthropic) subscription token')).toBeTruthy()
+    expect(screen.queryByText('OpenAI API key')).toBeNull()
+    expect(requests.some((request) => request.key.startsWith('PUT'))).toBe(false)
+  })
+
+  it('explains TinyASR before saving', async () => {
+    await signedIn()
+    change('Mode', 'composed')
+    change('Speech recognition', 'tinyasr')
+    expect(screen.getByText(/the audio stays on the device/).textContent).toMatch(/loads about 3\d MB/)
+    expect(screen.queryByText(/may send the audio to its manufacturer/)).toBeNull()
+    expect(await violations()).toEqual([])
+  })
+
+  it('reports a language that the recognition lacks at the field', async () => {
+    const composed = { ...view.settings.composed, recognition: 'tinyasr' as const }
+    routes['GET /api/settings'] = () => [200, { ...view, settings: { ...view.settings, mode: 'composed', composed } }]
+    routes['PUT /api/settings'] = () => [400, { message: 'Invalid', fieldErrors: { language: 'TinyASR does not know this language' } }]
+    sessionStorage.setItem('voicebuddy.token', 'signed-token')
+    render(<App />)
+    await screen.findByLabelText('Speech recognition')
+    await open('Conversation')
+    expect(screen.getByText(/only the language of the browser is recognized and spoken/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('TinyASR does not know this language')
+    expect(screen.getByLabelText('Language').getAttribute('aria-invalid')).toBe('true')
+    expect(requests.at(-1)!.body).toMatchObject({ composed: { recognition: 'tinyasr' } })
   })
 
   it('marks the invalid field', async () => {
     routes['PUT /api/settings'] = () => [400, { message: 'Enter an amount from 0 to 1000', fieldErrors: { dailyLimitUsd: 'Enter an amount from 0 to 1000' } }]
     await signedIn()
-    const field = screen.getByLabelText(/Daily spending limit/)
-    fireEvent.change(field, { target: { value: '-1' } })
+    await open('Costs')
+    fireEvent.change(screen.getByLabelText('Daily spending limit (USD)'), { target: { value: '-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(screen.getByLabelText(/Daily spending limit/).getAttribute('aria-invalid')).toBe('true'))
+    await waitFor(() => expect(screen.getByLabelText('Daily spending limit (USD)').getAttribute('aria-invalid')).toBe('true'))
   })
 
   it('returns to sign-in when the token expired', async () => {
@@ -153,7 +230,7 @@ describe('voices of the browser', () => {
   const listen = () => fireEvent.click(screen.getByRole('button', { name: 'Listen' }))
 
   async function claude(change: Partial<SettingsView['settings']> = {}) {
-    const settings = { ...view.settings, provider: 'claude', model: 'claude-haiku-5-5', voice: 'device', language: 'de', ...change }
+    const settings = { ...view.settings, mode: 'composed' as const, language: 'de', ...change }
     routes['GET /api/settings'] = () => [200, { ...view, settings }]
     routes['PUT /api/settings'] = (body) => [200, { ...view, settings: { ...body as SettingsView['settings'], version: 4 } }]
     sessionStorage.setItem('voicebuddy.token', 'signed-token')
@@ -177,7 +254,7 @@ describe('voices of the browser', () => {
     choose('Voice', 'online')
     expect(screen.getByText(/the text of the answers may be sent to its maker/)).toBeTruthy()
     expect(await violations()).toEqual([])
-    expect(await saved()).toMatchObject({ voice: 'device', browserVoices: { de: ['anna', 'online'] } })
+    expect(await saved()).toMatchObject({ mode: 'composed', browserVoices: { de: ['anna', 'online'] } })
     expect(field().value).toBe('online')
     choose('Voice', '')
     expect((await saved()).browserVoices).toEqual({ de: ['anna'] })
@@ -190,16 +267,18 @@ describe('voices of the browser', () => {
     expect(screen.getByText(/This voice works online/)).toBeTruthy()
   })
 
-  it('follow the language of the form, also before saving, and that of the browser', async () => {
+  it('follow the saved language, and that of the browser', async () => {
     fakeSynthesis([katja, david])
-    await claude({ browserVoices: { de: ['katja'], en: ['david'] } })
+    const browserVoices = { de: ['katja'], en: ['david'] }
+    await claude({ browserVoices })
     expect(field().value).toBe('katja')
-    choose('Answer language', 'en')
+    cleanup()
+    await claude({ browserVoices, language: 'en' })
     expect(options()).toEqual(['Automatic (Microsoft David)', 'Microsoft David'])
     expect(field().value).toBe('david')
-    choose('Answer language', 'de')
+    cleanup()
     // jsdom's browser language is en-US.
-    choose('Answer language', 'auto')
+    await claude({ browserVoices, language: 'auto' })
     expect(field().value).toBe('david')
   })
 
@@ -218,8 +297,8 @@ describe('voices of the browser', () => {
     expect(screen.getByText('This browser has no voice for German.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull()
     expect(await violations()).toEqual([])
-    choose('Daily spending limit (USD)', '2')
-    expect(await saved()).toMatchObject({ dailyLimitUsd: 2, browserVoices: { de: ['anna'] } })
+    fireEvent.click(screen.getByLabelText('Voice control is on'))
+    expect(await saved()).toMatchObject({ enabled: false, browserVoices: { de: ['anna'] } })
   })
 
   it('may be missing altogether', async () => {
@@ -248,7 +327,7 @@ describe('voices of the browser', () => {
     fakeSynthesis([katja])
     await signedIn()
     expect(screen.queryByText(/voices of the browser you are using now/)).toBeNull()
-    choose('Provider', 'claude')
+    choose('Mode', 'composed')
     expect(screen.getByText(/voices of the browser you are using now/)).toBeTruthy()
     expect(screen.getByText(/applies to every device that has it/)).toBeTruthy()
   })
@@ -260,7 +339,8 @@ describe('voices of the browser', () => {
     listen()
     expect(spoken[0]).toMatchObject({ voice: online, lang: 'de-DE' })
     expect(spoken[0]!.text).toContain(new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new Date()))
-    choose('Answer language', 'en')
+    cleanup()
+    await claude({ language: 'en' })
     listen()
     expect(spoken[1]).toMatchObject({ voice: david, lang: 'en-US' })
     expect(requests.some((request) => request.key.startsWith('PUT'))).toBe(false)

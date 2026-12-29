@@ -1,12 +1,12 @@
 # provider-adapters Specification
 
 ## Purpose
-Defines the provider contract that keeps provider-specific code exchangeable, and its OpenAI and simulated implementations.
+Defines the provider contract that keeps provider-specific code exchangeable, and its OpenAI, Claude, and simulated implementations.
 
 ## Requirements
 
 ### Requirement: Providers implement one contract
-A provider SHALL consist of a server half (`models`, `defaultPrices`, `voices`, `testKey`, `openSession`) and a browser half (`connect`, `updateTools`, `sendToolResult`, `notify`, `requestReply`, `close`, and the events state, tool calls, usage, limit reached, user speaking, and error). A provider SHALL state whether it hears and speaks itself or relies on the speech functions of the browser, and a provider whose model voiceBuddy calls SHALL also answer conversation turns on the server. Tools SHALL be passed as MCP JSON Schema, and usage SHALL be normalized to audio, text, and cached tokens, in and out. Code outside an adapter SHALL NOT depend on a provider.
+A provider SHALL consist of a server half (`models`, `defaultPrices`, `voices`, `testKey`, `openSession`) and a browser half (`connect`, `updateTools`, `sendToolResult`, `notify`, `requestReply`, `close`, and the events state, tool calls, usage, limit reached, user speaking, and error). A provider SHALL state whether it hears and speaks itself, for the all-in-one mode, or works with text, for the composed mode, and a provider whose model voiceBuddy calls SHALL also answer conversation turns on the server. Tools SHALL be passed as MCP JSON Schema, and usage SHALL be normalized to audio, text, and cached tokens, in and out. Code outside an adapter SHALL NOT depend on a provider.
 
 #### Scenario: Shared contract tests
 - **WHEN** the contract tests run
@@ -50,7 +50,7 @@ The provider `claude` SHALL be shown as "Claude (Anthropic)", run Claude Code wi
 - **THEN** the model can use exactly the tools that are now loaded, and earlier turns remain part of the conversation
 
 ### Requirement: The browser hears and speaks for Claude
-For a provider without speech of its own, the browser half SHALL turn the user's speech into text and the answer into speech with the speech functions of the browser. It SHALL recognize the language fixed in the settings, or the browser's language when the setting is automatic, and speak in the same language. It SHALL use the first preferred voice from the settings for this language that the browser offers, and otherwise choose one itself, preferring a voice that runs on the device. It SHALL recognize on the device without sending audio away when the browser already offers this for the language. It SHALL send a turn when the user has finished speaking, start speaking with the first complete sentence of the answer, and keep listening while it speaks.
+For a provider without speech of its own, the browser half SHALL turn the user's speech into text with the recognition selected in the settings and the answer into speech with the speech functions of the browser. The rules of this requirement SHALL hold for every recognition. It SHALL recognize the language fixed in the settings, or the browser's language when the setting is automatic, and speak in the same language. It SHALL use the first preferred voice from the settings for this language that the browser offers, and otherwise choose one itself, preferring a voice that runs on the device. The recognition of the browser SHALL work on the device without sending audio away when the browser already offers this for the language. It SHALL send a turn when the user has finished speaking, start speaking with the first complete sentence of the answer, and keep listening while it speaks.
 
 #### Scenario: Interrupting
 - **WHEN** the user says at least two words, or a stop word, while an answer is being spoken
@@ -73,7 +73,7 @@ For a provider without speech of its own, the browser half SHALL turn the user's
 - **THEN** speech stops, no turn is sent, and the conversation keeps listening
 
 #### Scenario: Recognition pauses
-- **WHEN** the browser ends recognition by itself while the conversation is running
+- **WHEN** the recognition of the browser ends by itself while the conversation is running
 - **THEN** recognition starts again without a message to the user
 
 #### Scenario: Speaking while a tool runs
@@ -91,3 +91,7 @@ For a provider without speech of its own, the browser half SHALL turn the user's
 #### Scenario: Preferred voice fails
 - **WHEN** the browser reports an error while speaking with the preferred voice
 - **THEN** the following sentences of the conversation are spoken with the automatically chosen voice, and the setting stays
+
+#### Scenario: Same rules with TinyASR
+- **WHEN** the shared dialogue tests run with the recognition of the browser and with TinyASR
+- **THEN** both pass the same scenarios for turns, interruptions, noise, and echo

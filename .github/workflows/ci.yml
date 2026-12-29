@@ -33,6 +33,10 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # For the test that recognizes speech with the real engine.
+      - name: Fetch the speech recognition files
+        run: node scripts/fetch-asr.mjs
+
       - name: Test
         run: npm test
 
@@ -70,6 +74,7 @@ jobs:
           docker exec app wget -q -O /dev/null http://127.0.0.1:8080/healthz
           test "$(docker exec app id -u)" = "1000"
           docker exec app claude --version
+          docker exec app sh -c 'test -f asr/*/LICENSE && test -f asr/*/NOTICE.md && test -f asr/*/fr-de.tzf.gz'
           docker logs app
 
   compose:

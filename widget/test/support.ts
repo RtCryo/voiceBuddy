@@ -2,12 +2,15 @@ import { vi } from 'vitest'
 import type { Confirmation, ConfirmResponse, ToolCallsResponse, VoiceConfig } from '../../shared/types.ts'
 import type { VoiceApi } from '../src/api.ts'
 import type { Dependencies } from '../src/conversation.ts'
+import type { ToWorker } from '../src/speech/messages.ts'
+import { type AsrWorker, type Hardware, tinyAsrRecognizer } from '../src/speech/tinyasr-recognizer.ts'
 import { simulatedConnection } from '../src/provider/simulated.ts'
-import type { Recognition, SpeechEnvironment } from '../src/provider/speech.ts'
+import type { SpeechEnvironment } from '../src/provider/claude.ts'
+import type { Recognition } from '../src/speech/web-speech.ts'
 
 export const config: VoiceConfig = {
   enabled: true, configured: true, limitReached: false, provider: 'simulated', providerName: 'Simulated provider',
-  speech: 'provider', language: 'auto', browserVoices: {},
+  speech: 'provider', recognition: 'browser', language: 'auto', browserVoices: {},
   silenceTimeoutSeconds: 30, maxDurationSeconds: 600,
 }
 
@@ -41,7 +44,8 @@ export function fakes() {
     api: api as VoiceApi,
     connect: vi.fn(async (_provider: string, events, _options) => (connection = simulatedConnection(events))),
     getMedia: vi.fn(async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) as unknown as MediaStream),
-    speech: { supported: vi.fn(() => true), unlock: vi.fn() },
+    speech: { supported: vi.fn(() => true), unlock: vi.fn(), online: vi.fn(() => false) },
+    onDevice: vi.fn(() => ({ load: vi.fn(), discard: vi.fn() }) as unknown as ReturnType<Dependencies['onDevice']>),
     consent: { given: () => consented, give: () => { consented = true } },
   } satisfies Omit<Dependencies, 'render'>
   return {
@@ -107,5 +111,52 @@ export function fakeSpeech(options: { denied?: string; local?: boolean } = {}) {
     },
     /** The sentence that is being spoken ends. */
     spokenToEnd() { spoken.at(-1)!.onend!({} as never) },
+  }
+}
+
+/** TinyASR with a worker and a microphone driven by hand. */
+export function fakeTinyAsr(options: { denied?: string; failed?: 'model-unavailable' | 'recognition-slow' } = {}) {
+  const sent: ToWorker[] = []
+  let heard: string[] = []
+  /** Where the running session of the engine began: a session holds what was said since the last turn. */
+  let from = { result: 0, words: 0 }
+  let deliver: ((samples: Float32Array) => void) | undefined
+  const split = (text: string) => text.split(' ').filter(Boolean)
+  const running = () => heard.slice(from.result).flatMap((text, index) => split(text).slice(index ? 0 : from.words)).join(' ')
+  const worker: AsrWorker = {
+    onmessage: null,
+    onerror: null,
+    terminate: vi.fn(),
+    postMessage(message) {
+      sent.push(message)
+      if (message.type === 'load')
+        worker.onmessage!({ data: options.failed ? { type: 'failed', code: options.failed } : { type: 'ready' } })
+      if (message.type === 'turn') {
+        const text = running()
+        if (heard.length) from = { result: heard.length - 1, words: split(heard.at(-1)!).length }
+        worker.onmessage!({ data: { type: 'final', text } })
+      }
+    },
+  }
+  const microphone = { stop: vi.fn() }
+  const hardware = {
+    worker: () => worker,
+    microphone: vi.fn(async (block: (samples: Float32Array) => void) => {
+      if (options.denied) throw Object.assign(new Error(), { name: options.denied })
+      deliver = block
+      return microphone
+    }),
+    release: vi.fn(),
+  } satisfies Hardware
+  const files = { wasm: new ArrayBuffer(1), model: new ArrayBuffer(1), vad: new ArrayBuffer(1) }
+  return {
+    recognizer: tinyAsrRecognizer(files, hardware),
+    sent, worker, hardware, microphone,
+    record: (samples: Float32Array) => deliver!(samples),
+    /** The same calls as for the browser's recognition; the engine reports one text per session. */
+    hear(...results: string[]) {
+      heard = results.map((text) => text.replace('…', ''))
+      worker.onmessage!({ data: { type: 'text', text: running() } })
+    },
   }
 }

@@ -1,4 +1,5 @@
-import type { Price, Settings } from '../../shared/types.ts'
+import { ASR_LANGUAGES } from '../../shared/asr.ts'
+import type { ComposedSettings, Mode, Price, RealtimeSettings, Settings } from '../../shared/types.ts'
 import { type BrowserVoices, MAX_LANGUAGES, MAX_VOICES } from '../../shared/voices.ts'
 import type { Database } from './db.ts'
 import type { ProviderAdapter } from './providers/types.ts'
@@ -15,6 +16,16 @@ export class SettingsError extends Error {
 export class VersionConflict extends Error {}
 
 type Values = Omit<Settings, 'version' | 'changedBy' | 'changedAt'>
+
+/** The fields a version without modes stored. They are still written, so that it keeps working after a rollback. */
+type Legacy = { provider?: string; model?: string; voice?: string }
+
+/** The provider, model, and voice of the mode that is selected. */
+export function active(settings: Pick<Values, 'mode' | 'realtime' | 'composed'>, providers: ProviderAdapter[]) {
+  if (settings.mode === 'realtime') return settings.realtime
+  const { assistant, model } = settings.composed
+  return { provider: assistant, model, voice: providers.find((entry) => entry.id === assistant)?.voices()[0] ?? '' }
+}
 
 const PRICE_FIELDS = ['audioIn', 'audioCached', 'audioOut', 'textIn', 'textCached', 'textOut'] as const
 
@@ -49,13 +60,20 @@ export class SettingsStore {
     return this.providers.find((provider) => provider.id === id)
   }
 
+  /** The mode of a provider: one with speech of its own is all in one. */
+  #modeOf(provider: string): Mode {
+    return this.provider(provider)?.speech === 'browser' ? 'composed' : 'realtime'
+  }
+
   #defaults(): Values {
-    const provider = this.providers[0]!
+    const first = (speech: ProviderAdapter['speech']) => this.providers.find((entry) => entry.speech === speech)
+    const own = first('provider')
+    const text = first('browser')
     return {
       enabled: true,
-      provider: provider.id,
-      model: provider.models()[0]!,
-      voice: provider.voices()[0]!,
+      mode: this.#modeOf(this.providers[0]!.id),
+      realtime: { provider: own?.id ?? '', model: own?.models()[0] ?? '', voice: own?.voices()[0] ?? '' },
+      composed: { recognition: 'browser', assistant: text?.id ?? '', model: text?.models()[0] ?? '', speech: 'browser' },
       browserVoices: {},
       language: 'auto',
       silenceTimeoutSeconds: 30,
@@ -68,7 +86,14 @@ export class SettingsStore {
   get(): Settings {
     const row = this.#db.prepare('SELECT version, data, changed_by, changed_at FROM settings WHERE id = 1').get() as
       { version: number; data: string; changed_by: string | null; changed_at: string | null }
-    const values = { ...this.#defaults(), ...JSON.parse(row.data) as Partial<Values> }
+    const { provider, model, voice, ...stored } = JSON.parse(row.data) as Partial<Values> & Legacy
+    const values: Values = { ...this.#defaults(), ...stored }
+    // Stored without modes: the old choice becomes that of its mode.
+    if (stored.mode === undefined && provider !== undefined) {
+      values.mode = this.#modeOf(provider)
+      if (values.mode === 'realtime') values.realtime = { provider, model: model!, voice: voice! }
+      else values.composed = { ...values.composed, assistant: provider, model: model! }
+    }
     return { ...values, version: row.version, changedBy: row.changed_by, changedAt: row.changed_at }
   }
 
@@ -83,7 +108,7 @@ export class SettingsStore {
   #save(version: unknown, values: Values, changedBy: string) {
     const result = this.#db.prepare(
       'UPDATE settings SET version = version + 1, data = ?, changed_by = ?, changed_at = ? WHERE id = 1 AND version = ?',
-    ).run(JSON.stringify(values), changedBy, new Date().toISOString(), Number(version))
+    ).run(JSON.stringify({ ...values, ...active(values, this.providers) }), changedBy, new Date().toISOString(), Number(version))
     if (result.changes !== 1) throw new VersionConflict()
   }
 
@@ -101,25 +126,30 @@ export class SettingsStore {
         fail(field, `Enter a whole number from ${min} to ${max}`)
       return value as number
     }
+    // A page opened before the modes would save its old fields.
+    if (input.mode === undefined) fail('mode', 'Reload the page: the settings have changed.')
     if (typeof input.enabled !== 'boolean') fail('enabled', 'Choose on or off')
-    const provider = this.provider(String(input.provider)) ?? fail('provider', 'Unknown provider')
-    const model = String(input.model)
-    if (!provider.models().includes(model)) fail('model', 'Unknown model for this provider')
-    const voice = String(input.voice)
-    if (!provider.voices().includes(voice)) fail('voice', 'Unknown voice for this provider')
+    const current = this.get()
+    const mode = input.mode as Mode
+    if ((mode !== 'realtime' && mode !== 'composed') || !this.providers.some((entry) => this.#modeOf(entry.id) === mode))
+      fail('mode', 'Unknown mode')
+    const realtime = this.#realtime(input.realtime, current.realtime)
+    const composed = this.#composed(input.composed, current.composed)
     // A page opened before an update does not know the field and must not delete it.
     const preferred = input.browserVoices === undefined ? this.get().browserVoices : browserVoices(input.browserVoices)
     const language = String(input.language)
     if (language !== 'auto' && !/^[a-z]{2}$/.test(language)) fail('language', 'Choose automatic or a language code')
+    if (mode === 'composed' && composed.recognition === 'tinyasr' && language !== 'auto' && !(language in ASR_LANGUAGES))
+      fail('language', 'TinyASR does not know this language')
     const limit = input.dailyLimitUsd
     if (typeof limit !== 'number' || !(limit >= 0 && limit <= 1000)) fail('dailyLimitUsd', 'Enter an amount from 0 to 1000')
     const timeZone = String(input.timeZone)
     try { new Intl.DateTimeFormat('en', { timeZone }) } catch { fail('timeZone', 'Unknown time zone') }
     return {
       enabled: input.enabled as boolean,
-      provider: provider.id,
-      model,
-      voice,
+      mode,
+      realtime,
+      composed,
       browserVoices: preferred,
       language,
       silenceTimeoutSeconds: whole('silenceTimeoutSeconds', 5, 300),
@@ -127,6 +157,35 @@ export class SettingsStore {
       dailyLimitUsd: limit as number,
       timeZone,
     }
+  }
+
+  /** Checks the choices of the all-in-one mode. Without such a provider they stay as they are. */
+  #realtime(input: unknown, current: RealtimeSettings): RealtimeSettings {
+    if (!this.providers.some((entry) => entry.speech === 'provider')) return current
+    const fail = (field: string, message: string): never => { throw new SettingsError(field, message) }
+    const source = (input ?? {}) as Record<string, unknown>
+    const provider = this.provider(String(source.provider))
+    if (!provider || provider.speech !== 'provider') return fail('provider', 'Unknown provider')
+    const model = String(source.model)
+    if (!provider.models().includes(model)) fail('model', 'Unknown model for this provider')
+    const voice = String(source.voice)
+    if (!provider.voices().includes(voice)) fail('voice', 'Unknown voice for this provider')
+    return { provider: provider.id, model, voice }
+  }
+
+  /** Checks the choices of the composed mode. Without an assistant they stay as they are. */
+  #composed(input: unknown, current: ComposedSettings): ComposedSettings {
+    if (!this.providers.some((entry) => entry.speech === 'browser')) return current
+    const fail = (field: string, message: string): never => { throw new SettingsError(field, message) }
+    const source = (input ?? {}) as Record<string, unknown>
+    const { recognition, speech } = source
+    if (recognition !== 'browser' && recognition !== 'tinyasr') return fail('recognition', 'Unknown speech recognition')
+    if (speech !== 'browser') fail('speech', 'Unknown voice of the answers')
+    const assistant = this.provider(String(source.assistant))
+    if (!assistant || assistant.speech !== 'browser') return fail('assistant', 'Unknown assistant')
+    const model = String(source.model)
+    if (!assistant.models().includes(model)) fail('model', 'Unknown model for this provider')
+    return { recognition, assistant: assistant.id, model, speech: 'browser' }
   }
 
   prices(provider: ProviderAdapter): Record<string, Price> {
