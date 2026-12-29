@@ -31,8 +31,8 @@ Work on the branch `add-composed-voice-mode`. Conversations with the real Claude
 - [x] 4.2 Serve the files under a versioned path with long caching and without proxy buffering. Verify the headers, and that an unknown version answers 404.
 - [x] 4.3 Implement loading with progress, the cache, removal of other versions, and cancelling. Verify with tests: first load, second load without a request, damaged file, no connection, and a second press while loading.
 - [x] 4.4 Implement worklet and worker as a `Recognizer` by decision 4. Verify with fakes that partial and final results reach the dialogue rules in the right shape, that the engine's session is replaced after a turn, and that ending releases microphone, worklet, and worker.
-- [ ] 4.5 Run the dialogue tests against both recognizers, and recognize one recorded sentence per pack with the real engine. Verify that the recordings are free of personal data and that both tests run in CI.
-  - Runs locally; the first run in CI is the one of the pull request.
+- [x] 4.5 Run the dialogue tests against both recognizers, and recognize one recorded sentence per pack with the real engine. Verify that the recordings are free of personal data and that both tests run in CI.
+  - The recordings are synthesized speech. Both tests ran in CI on the pull request.
 - [x] 4.6 Add the language list, its check in settings and widget, the limit for slow devices, and the new failure codes. Verify every failure scenario of `on-device-recognition`, and that only listed codes are logged.
 - [x] 4.7 Offer TinyASR on the settings page with its notes on download, languages, and privacy. Verify with component tests that an unsupported fixed language is reported at the field.
 - [x] 4.8 Verify in the build output that `widget.js` contains neither engine nor worker and that they load only for a conversation with TinyASR.
@@ -43,4 +43,4 @@ Work on the branch `add-composed-voice-mode`. Conversations with the real Claude
 - [x] 5.1 Run lint, type check, all tests, the build, and `openspec validate add-composed-voice-mode --strict`. Verify that all pass.
 - [ ] 5.2 With the owner's consent, run the calendar commands in the local stack in both modes and with both kinds of recognition: create, change, find, delete with confirmation, spoken "yes", interruption, and silence. Verify that no audio request appears with TinyASR, and record the result in design.md.
   - Partly run: not the all-in-one mode after the update, and not every command with both recognitions. See "Run in the local stack" in design.md.
-- [ ] 5.3 Archive the change, then open the pull request.
+- [x] 5.3 Archive the change, then open the pull request.
