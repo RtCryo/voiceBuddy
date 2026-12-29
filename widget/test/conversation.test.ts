@@ -311,3 +311,88 @@ describe('confirmation', () => {
     expect(test.connection.sent.at(-2)).toMatchObject({ kind: 'notify', text: expect.stringContaining('Changed meanwhile') })
   })
 })
+
+describe('recognition on the device', () => {
+  const composed = { ...config, speech: 'browser' as const, recognition: 'tinyasr' as const, language: 'de' }
+
+  /** A conversation with TinyASR whose loading the test finishes itself. */
+  async function prepare(change: Partial<typeof composed> = {}) {
+    const test = setup()
+    test.api.config.mockResolvedValue({ ...composed, ...change })
+    test.controller.prepare({ ...composed, ...change })
+    const loading = Promise.withResolvers<{ stop(): void }>()
+    const onDevice = {
+      load: vi.fn((_language: string, signal: AbortSignal, progress: (share: number) => void) => {
+        signal.addEventListener('abort', () => loading.reject(new DOMException('', 'AbortError')))
+        progress(0.42)
+        return loading.promise as never
+      }),
+      discard: vi.fn(),
+    }
+    test.deps.onDevice.mockReturnValue(onDevice)
+    const press = async () => { void test.controller.press(); await flush() }
+    return { ...test, start: press, onDevice, loading }
+  }
+
+  it('loads with progress before the microphone and the session', async () => {
+    const test = await prepare()
+    await test.start()
+    expect(test.controller.view).toMatchObject({ state: 'connecting', message: 'Loading speech recognition… 42 %' })
+    expect(test.onDevice.load).toHaveBeenCalledWith('de', expect.anything(), expect.anything())
+    expect(test.deps.connect).not.toHaveBeenCalled()
+    const recognizer = { stop: vi.fn() }
+    test.loading.resolve(recognizer)
+    await flush()
+    expect(test.deps.connect).toHaveBeenCalledWith('simulated', expect.anything(), expect.objectContaining({ recognizer }))
+    await test.controller.press()
+    expect(recognizer.stop).toHaveBeenCalled()
+  })
+
+  it('stops loading on a second press', async () => {
+    const test = await prepare()
+    await test.start()
+    await test.controller.press()
+    await flush()
+    expect(test.controller.view.state).toBe('ended')
+    expect(test.deps.connect).not.toHaveBeenCalled()
+    expect(test.api.openSession).not.toHaveBeenCalled()
+    expect(test.onDevice.discard).toHaveBeenCalled()
+  })
+
+  it('says when the files cannot be loaded, and asks for no microphone', async () => {
+    const test = await prepare()
+    await test.start()
+    test.loading.reject(new Error('damaged'))
+    await flush()
+    expect(test.controller.view).toMatchObject({ state: 'error', message: 'Speech recognition could not be loaded.' })
+    expect(test.deps.connect).not.toHaveBeenCalled()
+    expect(test.api.openSession).not.toHaveBeenCalled()
+  })
+
+  it('refuses a language that TinyASR lacks without loading anything', async () => {
+    const test = await prepare({ language: 'es' })
+    await test.start()
+    expect(test.controller.view).toMatchObject({ state: 'error', settingsLink: true })
+    expect(test.controller.view.message).toBe('Recognition on the device does not know Spanish. Change the voice settings.')
+    expect(test.onDevice.load).not.toHaveBeenCalled()
+    expect(test.onDevice.discard).toHaveBeenCalled()
+  })
+
+  it('checks the browser for what the selected recognition needs', async () => {
+    const test = await prepare()
+    test.deps.speech.supported.mockImplementation((...args: unknown[]) => args[0] !== 'tinyasr')
+    await test.start()
+    expect(test.controller.view.message).toBe('This browser cannot recognize speech on the device.')
+    expect(test.onDevice.load).not.toHaveBeenCalled()
+  })
+
+  it('loads nothing before the user agreed', async () => {
+    const test = await prepare()
+    test.world.withoutConsent()
+    await test.start()
+    expect(test.controller.view).toMatchObject({ state: 'notice', onDeviceMegabytes: expect.any(Number), browserSpeech: false })
+    expect(test.onDevice.load).not.toHaveBeenCalled()
+    test.controller.decline()
+    expect(test.onDevice.discard).toHaveBeenCalled()
+  })
+})

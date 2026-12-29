@@ -1,6 +1,8 @@
 import { Writable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { openDatabase } from '../src/db.ts'
+import { claudeProvider } from '../src/providers/claude.ts'
+import { openAiProvider } from '../src/providers/openai.ts'
 import { SecretBox } from '../src/secrets.ts'
 import { SettingsStore } from '../src/settings.ts'
 import { simulatedProvider } from '../src/providers/simulated.ts'
@@ -41,10 +43,12 @@ describe('settings', () => {
   it('names the invalid field and changes nothing', async () => {
     const { request } = await testApp({})
     const { settings } = (await request('GET', '/api/settings')).body
-    for (const [field, value] of [['dailyLimitUsd', -1], ['timeZone', 'Mars/Base'], ['model', 'other'], ['silenceTimeoutSeconds', 1]] as const) {
+    for (const [field, value] of [
+      ['dailyLimitUsd', -1], ['timeZone', 'Mars/Base'], ['realtime', { ...settings.realtime, model: 'other' }], ['silenceTimeoutSeconds', 1],
+    ] as const) {
       const response = await request('PUT', '/api/settings', { ...settings, [field]: value })
       expect(response.status).toBe(400)
-      expect(Object.keys(response.body.fieldErrors)).toEqual([field])
+      expect(Object.keys(response.body.fieldErrors)).toEqual([field === 'realtime' ? 'model' : field])
     }
     expect((await request('GET', '/api/settings')).body.settings.version).toBe(1)
   })
@@ -114,5 +118,88 @@ describe('settings', () => {
     new SettingsStore(db, new SecretBox('the-first-secret-value'), [simulatedProvider()]).setKey('simulated', KEY, 'x')
     const later = new SettingsStore(db, new SecretBox('the-second-secret-value'), [simulatedProvider()])
     expect(later.keyStatus('simulated')).toEqual({ set: false, last4: null })
+  })
+})
+
+describe('modes', () => {
+  const providers = () => [openAiProvider(globalThis.fetch), claudeProvider()]
+  const store = (data?: object) => {
+    const db = openDatabase(':memory:')
+    if (data) db.prepare('UPDATE settings SET data = ? WHERE id = 1').run(JSON.stringify(data))
+    const written = () => JSON.parse(String(db.prepare('SELECT data FROM settings WHERE id = 1').get()!.data)) as Record<string, unknown>
+    return { settings: new SettingsStore(db, new SecretBox('a-test-secret-of-enough-length'), providers()), written }
+  }
+
+  it('starts all in one with OpenAI, also from an empty document', () => {
+    expect(store().settings.get()).toMatchObject({
+      mode: 'realtime',
+      realtime: { provider: 'openai', model: 'gpt-realtime-2.1-mini', voice: 'marin' },
+      composed: { recognition: 'browser', assistant: 'claude', model: 'claude-haiku-5-5', speech: 'browser' },
+    })
+  })
+
+  it('takes over the choice of a version without modes', () => {
+    const openai = store({ provider: 'openai', model: 'gpt-realtime-2.1', voice: 'cedar' }).settings.get()
+    expect(openai).toMatchObject({ mode: 'realtime', realtime: { provider: 'openai', model: 'gpt-realtime-2.1', voice: 'cedar' } })
+    expect(openai).not.toHaveProperty('provider')
+    const claude = store({ provider: 'claude', model: 'claude-sonnet-5-6', voice: 'device', language: 'de' }).settings.get()
+    expect(claude).toMatchObject({
+      mode: 'composed', language: 'de',
+      composed: { recognition: 'browser', assistant: 'claude', model: 'claude-sonnet-5-6', speech: 'browser' },
+      realtime: { provider: 'openai' },
+    })
+  })
+
+  it('keeps both modes, and writes the fields a previous release reads', () => {
+    const { settings, written } = store()
+    const first = settings.get()
+    const composed = settings.update({ ...first, mode: 'composed', composed: { ...first.composed, recognition: 'tinyasr' } }, 'a')
+    expect(written()).toMatchObject({ provider: 'claude', model: 'claude-haiku-5-5', voice: 'device', mode: 'composed' })
+    const back = settings.update({ ...composed, mode: 'realtime', realtime: { ...composed.realtime, voice: 'cedar' } }, 'a')
+    expect(back.composed.recognition).toBe('tinyasr')
+    expect(written()).toMatchObject({ provider: 'openai', model: 'gpt-realtime-2.1-mini', voice: 'cedar' })
+  })
+
+  it('asks a page from before the update to reload', () => {
+    const { settings } = store()
+    const { mode: _, realtime, composed: __, ...rest } = settings.get()
+    expect(() => settings.update({ ...rest, ...realtime }, 'a')).toThrow(expect.objectContaining({ field: 'mode' }))
+    expect(settings.get().version).toBe(1)
+  })
+
+  it('refuses a language that TinyASR lacks only while TinyASR is used', () => {
+    const { settings } = store()
+    const first = settings.get()
+    const tinyasr = { ...first.composed, recognition: 'tinyasr' }
+    expect(() => settings.update({ ...first, mode: 'composed', composed: tinyasr, language: 'es' }, 'a'))
+      .toThrow(expect.objectContaining({ field: 'language' }))
+    expect(settings.update({ ...first, composed: tinyasr, language: 'es' }, 'a').language).toBe('es')
+  })
+
+  it('names the invalid field of the composed mode', () => {
+    const { settings } = store()
+    const first = settings.get()
+    for (const [field, value] of [['recognition', 'cloud'], ['assistant', 'openai'], ['model', 'other'], ['speech', 'neural']]) {
+      expect(() => settings.update({ ...first, composed: { ...first.composed, [field!]: value } }, 'a'))
+        .toThrow(expect.objectContaining({ field }))
+    }
+  })
+
+  it('tests the key of a named provider, also before it is the selected one', async () => {
+    const { request } = await testApp({}, { providers: providers() })
+    expect((await request('POST', '/api/settings/test', { provider: 'claude', model: 'claude-haiku-5-5' })).body)
+      .toEqual({ ok: false, message: 'No subscription token is saved.' })
+    expect((await request('POST', '/api/settings/test', {})).body.message).toBe('No API key is saved.')
+    for (const body of [{ provider: 'nobody', model: 'x' }, { provider: 'claude', model: 'other' }])
+      expect((await request('POST', '/api/settings/test', body)).status).toBe(400)
+  })
+
+  it('gives the widget the provider and recognition of the mode', async () => {
+    const { request } = await testApp({}, { providers: providers() })
+    const { settings } = (await request('GET', '/api/settings')).body
+    expect((await request('GET', '/voice/api/config')).body).toMatchObject({ provider: 'openai', recognition: 'browser' })
+    await request('PUT', '/api/settings', { ...settings, mode: 'composed', composed: { ...settings.composed, recognition: 'tinyasr' } })
+    expect((await request('GET', '/voice/api/config')).body)
+      .toMatchObject({ provider: 'claude', speech: 'browser', recognition: 'tinyasr', configured: false })
   })
 })

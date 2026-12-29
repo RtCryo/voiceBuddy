@@ -14,7 +14,7 @@ import type { Metrics } from './metrics.ts'
 import { instructions } from './providers/instructions.ts'
 import { ProviderError } from './providers/types.ts'
 import type { SecretBox } from './secrets.ts'
-import { SettingsError, SettingsStore, VersionConflict } from './settings.ts'
+import { active, SettingsError, SettingsStore, VersionConflict } from './settings.ts'
 import { span, traceId } from './tracing.ts'
 import { parseUsage, UsageStore } from './usage.ts'
 import type { ProviderAdapter } from './providers/types.ts'
@@ -29,7 +29,7 @@ export type Dependencies = {
   authUrl: string
   now?: () => Date
   log?: boolean
-  staticDirs?: { web?: string; widget?: string }
+  staticDirs?: { web?: string; widget?: string; asr?: string }
 }
 
 const END_REASONS = ['button', 'requested', 'silence', 'duration', 'hidden', 'signed_out', 'limit', 'connection', 'error']
@@ -124,13 +124,15 @@ export function buildApp(dependencies: Dependencies) {
 
   app.get('/voice/api/config', signedIn(async (): Promise<VoiceConfig> => {
     const current = settings.get()
+    const { provider } = active(current, providers)
     return {
       enabled: current.enabled,
-      configured: settings.key(current.provider) !== null,
+      configured: settings.key(provider) !== null,
       limitReached: usage.limitReached(current.timeZone, current.dailyLimitUsd),
-      provider: current.provider,
-      providerName: settings.provider(current.provider)?.name ?? current.provider,
-      speech: settings.provider(current.provider)?.speech ?? 'provider',
+      provider,
+      providerName: settings.provider(provider)?.name ?? provider,
+      speech: settings.provider(provider)?.speech ?? 'provider',
+      recognition: current.mode === 'composed' ? current.composed.recognition : 'browser',
       language: current.language,
       browserVoices: current.browserVoices,
       silenceTimeoutSeconds: current.silenceTimeoutSeconds,
@@ -145,14 +147,15 @@ export function buildApp(dependencies: Dependencies) {
     const current = settings.get()
     const refuse = (code: string, message: string) => reply.code(409).send({ code, message })
     if (!current.enabled) return refuse('voice_off', 'Voice control is switched off.')
-    const provider = settings.provider(current.provider)
+    const choice = active(current, providers)
+    const provider = settings.provider(choice.provider)
     const key = provider && settings.key(provider.id)
     if (!provider || !key) return refuse('not_configured', 'Voice control is not set up yet.')
     if (usage.limitReached(current.timeZone, current.dailyLimitUsd))
       return refuse('limit_reached', 'The daily spending limit is used up.')
 
     const conversation = await conversations.prepare({
-      account: account.id, product: input.product, provider: provider.id, model: current.model,
+      account: account.id, product: input.product, provider: provider.id, model: choice.model,
       pageActions: input.pageActions ?? [],
     }, token)
     const started = performance.now()
@@ -161,8 +164,8 @@ export function buildApp(dependencies: Dependencies) {
     let connection
     try {
       const config = {
-        model: current.model,
-        voice: current.voice,
+        model: choice.model,
+        voice: choice.voice,
         instructions: instructions({
           language, context: conversations.contexts(conversation),
           unavailable: conversation.unavailable, page: input.page,
@@ -183,7 +186,7 @@ export function buildApp(dependencies: Dependencies) {
     metrics.connectSeconds.observe({ provider: provider.id }, (performance.now() - started) / 1000)
     conversations.add(conversation)
     usage.startSession({
-      id: conversation.id, account: account.id, product: input.product, provider: provider.id, model: current.model,
+      id: conversation.id, account: account.id, product: input.product, provider: provider.id, model: choice.model,
     })
     metrics.sessions.inc({ product: input.product, provider: provider.id })
     return { sessionId: conversation.id, provider: provider.id, connection }
@@ -347,14 +350,21 @@ export function buildApp(dependencies: Dependencies) {
     settings.setProduct(params(request).name!, body(request).enabled, who(account))
     return view()
   }))
-  app.post('/api/settings/test', signedIn(async () => {
-    const current = settings.get()
-    const provider = settings.provider(current.provider)!
+  // Tests the key of the provider that the page shows, which may not be saved as the choice yet.
+  app.post('/api/settings/test', signedIn(async (request, reply) => {
+    const asked = (request.body ?? {}) as { provider?: unknown; model?: unknown }
+    let choice = active(settings.get(), providers)
+    if (asked.provider !== undefined) {
+      const named = providers.find((entry) => entry.id === asked.provider)
+      if (!named || !named.models().includes(String(asked.model))) return reply.code(400).send({ message: 'Unknown provider or model.' })
+      choice = { ...choice, provider: named.id, model: String(asked.model) }
+    }
+    const provider = settings.provider(choice.provider)!
     const key = settings.key(provider.id)
     if (!key) return { ok: false, message: `No ${provider.credential.name} is saved.` }
     try {
-      await provider.testKey(key, current.model)
-      return { ok: true, message: `${provider.name} accepts the ${provider.credential.name} and the model ${current.model}.` }
+      await provider.testKey(key, choice.model)
+      return { ok: true, message: `${provider.name} accepts the ${provider.credential.name} and the model ${choice.model}.` }
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error
       metrics.providerErrors.inc({ provider: provider.id })
@@ -387,6 +397,16 @@ export function buildApp(dependencies: Dependencies) {
   })
 
   const directory = (url: string | undefined) => url && existsSync(url) ? url : undefined
+  const asr = directory(dependencies.staticDirs?.asr)
+  // The path holds the version, so a file never changes. Without the header, a product's nginx would
+  // buffer tens of megabytes for a slow device.
+  if (asr) app.register(fastifyStatic, {
+    root: asr, prefix: '/voice/asr/', index: false, decorateReply: false, cacheControl: false,
+    setHeaders: (response) => {
+      response.header('Cache-Control', 'public, max-age=31536000, immutable')
+      response.header('X-Accel-Buffering', 'no')
+    },
+  })
   const widget = directory(dependencies.staticDirs?.widget)
   const web = directory(dependencies.staticDirs?.web)
   if (widget) app.register(fastifyStatic, { root: widget, prefix: '/voice/', index: false })
@@ -398,4 +418,5 @@ export function buildApp(dependencies: Dependencies) {
 export const staticDirs = () => ({
   web: fileURLToPath(new URL('../../web/dist', import.meta.url)),
   widget: fileURLToPath(new URL('../../widget/dist', import.meta.url)),
+  asr: fileURLToPath(new URL('../../asr', import.meta.url)),
 })

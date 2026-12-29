@@ -1,6 +1,8 @@
 import type { FailureCode, TurnInput } from '../../../shared/types.ts'
 import { recognitionLanguage } from '../../../shared/voices.ts'
-import { BrowserSpeech, type RecognitionClass, type SpeechEnvironment } from './speech.ts'
+import { Dialogue } from '../speech/dialogue.ts'
+import type { SpeakerEnvironment } from '../speech/speaker.ts'
+import { type RecognitionClass, webSpeechRecognizer } from '../speech/web-speech.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './types.ts'
 
 const MESSAGES: Partial<Record<FailureCode, string>> = {
@@ -10,12 +12,16 @@ const MESSAGES: Partial<Record<FailureCode, string>> = {
   'language-not-supported': 'Speech recognition of this browser does not know this language.',
   network: 'Speech recognition of this browser cannot be reached.',
   'no-voice': 'This browser could not speak the answer.',
+  'model-unavailable': 'Speech recognition could not be loaded.',
+  'recognition-slow': 'This device is too slow for recognition on the device.',
 }
 /** Code and message of an error of the speech functions. */
 const speechFailure = (error: unknown): [FailureCode, string] => {
   const message = MESSAGES[error as FailureCode]
   return message ? [error as FailureCode, message] : ['speech-failed', 'Speech recognition does not work in this browser.']
 }
+
+export type SpeechEnvironment = SpeakerEnvironment & { Recognition: RecognitionClass }
 
 const browserEnvironment = (): SpeechEnvironment => {
   const names = window as unknown as Record<string, RecognitionClass | undefined>
@@ -26,7 +32,7 @@ const browserEnvironment = (): SpeechEnvironment => {
   }
 }
 
-/** Claude works with text: the browser hears and speaks, and each turn goes through voiceBuddy. */
+/** Claude works with text: the device hears and speaks, and each turn goes through voiceBuddy. */
 export function claudeConnection(
   events: ConnectionEvents, options: ConnectionOptions, env: SpeechEnvironment = browserEnvironment(),
 ): ProviderConnection {
@@ -40,7 +46,8 @@ export function claudeConnection(
   let waiting: TurnInput[] = []
 
   const language = recognitionLanguage(options.language, navigator.language)
-  const speech = new BrowserSpeech(language, {
+  const recognizer = options.recognizer ?? webSpeechRecognizer(env.Recognition)
+  const speech = new Dialogue(language, {
     turn(words, interrupted) {
       // The user went on speaking, so an answer to the earlier words is not wanted.
       stop()
@@ -58,7 +65,7 @@ export function claudeConnection(
       events.state(active ? 'speaking' : 'listening')
     },
     failed: (error) => events.error(...speechFailure(error)),
-  }, env, options.browserVoices)
+  }, recognizer, env, options.browserVoices)
 
   function stop() {
     if (!running) return

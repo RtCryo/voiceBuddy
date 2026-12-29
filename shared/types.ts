@@ -67,6 +67,14 @@ export type TurnEvent =
 /** Whether the provider hears and speaks itself or relies on the speech functions of the browser. */
 export type Speech = 'provider' | 'browser'
 
+/** `realtime`: one model hears, understands, and speaks. `composed`: three steps, set separately. */
+export type Mode = 'realtime' | 'composed'
+/** How speech becomes text in the composed mode: by the browser, or by TinyASR on the device. */
+export type Recognition = 'browser' | 'tinyasr'
+
+export type RealtimeSettings = { provider: string; model: string; voice: string }
+export type ComposedSettings = { recognition: Recognition; assistant: string; model: string; speech: 'browser' }
+
 /** What a provider signs in with, and how to get it. */
 export type Credential = { name: string; instruction: string; url: string }
 
@@ -77,6 +85,8 @@ export type VoiceConfig = {
   provider: string
   providerName: string
   speech: Speech
+  /** For a provider with `speech: 'browser'`. */
+  recognition: Recognition
   /** `auto` or a language code. */
   language: string
   /** For a provider with `speech: 'browser'`. */
@@ -104,9 +114,10 @@ export const CANCEL_TOOL = 'cancel_actions'
 export type Settings = {
   version: number
   enabled: boolean
-  provider: string
-  model: string
-  voice: string
+  mode: Mode
+  /** Both modes are kept, so switching loses nothing. */
+  realtime: RealtimeSettings
+  composed: ComposedSettings
   /** Preferred voices of the browsers, used by a provider with `speech: 'browser'`. */
   browserVoices: BrowserVoices
   language: string
@@ -155,6 +166,6 @@ export type UsageView = {
  */
 export const FAILURE_CODES = [
   'not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'network',
-  'no-voice', 'speech-failed', 'turn-refused', 'turn-failed', 'turn-lost', 'connection-lost',
+  'no-voice', 'speech-failed', 'model-unavailable', 'recognition-slow', 'turn-refused', 'turn-failed', 'turn-lost', 'connection-lost',
 ] as const
 export type FailureCode = typeof FAILURE_CODES[number]

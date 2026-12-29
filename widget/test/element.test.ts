@@ -96,6 +96,56 @@ describe('<homebuddy-voice>', () => {
     localStorage.clear()
   })
 
+  const composed = { ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'browser' as const }
+
+  /** An element that keeps agreements like the real one. */
+  async function withAgreements(change: Partial<typeof composed>, online = false, ...agreed: string[]) {
+    for (const recipients of agreed) localStorage.setItem(`homebuddy-voice-consent:${recipients}`, 'yes')
+    const world = fakes()
+    world.api.config.mockResolvedValue({ ...composed, ...change })
+    world.deps.speech.online.mockReturnValue(online)
+    const { consent: _, ...deps } = world.deps
+    const view = await mount({ ...world, deps } as never)
+    await view.press()
+    return { ...view, notice: view.find<HTMLDialogElement>('.notice') }
+  }
+
+  it('says that TinyASR keeps the audio on the device, and how much it loads', async () => {
+    localStorage.clear()
+    const view = await withAgreements({ recognition: 'tinyasr' }, false, 'claude')
+    expect(view.notice.open).toBe(true)
+    expect(view.notice.textContent).toContain('the audio stays here')
+    expect(view.notice.textContent).toMatch(/loads about 3\d MB/)
+    expect(view.notice.textContent).toContain('sent to Claude (Anthropic)')
+    expect(view.notice.textContent).not.toContain('manufacturer')
+    expect(await violations(view.element)).toEqual([])
+    await view.press('.notice .secondary')
+    expect(view.world.api.openSession).not.toHaveBeenCalled()
+    await view.press()
+    expect(view.notice.open).toBe(true)
+  })
+
+  it('asks again when the browser takes over the recognition after TinyASR', async () => {
+    localStorage.clear()
+    const view = await withAgreements({ recognition: 'browser' }, false, 'claude+tinyasr')
+    expect(view.notice.open).toBe(true)
+    expect(view.notice.textContent).toContain('may send the audio to its manufacturer')
+  })
+
+  it('keeps an earlier agreement for the same recipients', async () => {
+    localStorage.clear()
+    expect((await withAgreements({}, false, 'claude')).notice.open).toBe(false)
+  })
+
+  it('names the maker of an online voice, and needs a new agreement for it', async () => {
+    localStorage.clear()
+    const view = await withAgreements({}, true, 'claude')
+    expect(view.notice.textContent).toContain('the text of the answers may be sent to its maker')
+    await view.press('.notice .primary')
+    expect(localStorage.getItem('homebuddy-voice-consent:claude+online-voice')).toBe('yes')
+    localStorage.clear()
+  })
+
   it('asks in a dialog with Cancel focused and cancels on Escape', async () => {
     const world = fakes()
     world.api.toolCalls.mockResolvedValue(answer({ confirmation }))
