@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/RtCryo/voiceBuddy/compare/v1.3.0...v1.4.0) (2026-12-29)
+
+
+### Features
+
+* offer two voice modes and recognition on the device ([#12](https://github.com/RtCryo/voiceBuddy/issues/12)) ([e514daf](https://github.com/RtCryo/voiceBuddy/commit/e514daf2642f7ff52d4c6deef8da1c1b25db6c7f))
+
 ## [1.3.0](https://github.com/RtCryo/voiceBuddy/compare/v1.2.0...v1.3.0) (2026-12-28)
 
 
