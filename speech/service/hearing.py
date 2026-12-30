@@ -47,6 +47,8 @@ class Conversation:
     ended: deque[tuple[Phrase, int]] = field(default_factory=deque)
     texts: list[Text] = field(default_factory=list)
     interim: Text | None = None
+    # Texts of the parts of a phrase that goes on.
+    parts: list[str] = field(default_factory=list)
     # Waits for a worker or is in work: only one works on a conversation, so its texts stay in order.
     scheduled: bool = False
     forgotten: bool = False
@@ -113,6 +115,7 @@ class Hearing:
         conversation.ended.clear()
         conversation.texts.clear()
         conversation.interim = None
+        conversation.parts.clear()
         if conversation in self._queue:
             self._queue.remove(conversation)
 
@@ -165,12 +168,15 @@ class Hearing:
                 if phrase is None:
                     sound = None
                 elif final:
-                    sound = phrase.sound()
+                    sound = phrase.sound() if phrase.has_speech else None
                 else:
                     phrase.interim_at = len(phrase.frames)
                     sound = phrase.sound(INTERIM_LAST_FRAMES)
             text, failed = None, False
-            if sound is not None:
+            if final and not phrase.has_speech:
+                # The silence after the last part of a phrase.
+                text = ""
+            elif sound is not None:
                 try:
                     text = self._recognize(sound).strip()
                 except Exception:
@@ -188,12 +194,14 @@ class Hearing:
 
     @staticmethod
     def _finish(conversation: Conversation, phrase: Phrase, text: str, final: bool) -> None:
+        text = " ".join([*conversation.parts, *([text] if text else [])])
         spoken = any(char.isalnum() for char in text)
         if final:
             conversation.ended.popleft()
+            conversation.parts = [text] if phrase.goes_on and spoken else []
             # The text may wait for its delivery, the sound is no longer needed.
             phrase.frames.clear()
-            if spoken:
+            if spoken and not phrase.goes_on:
                 conversation.texts.append(Text(phrase, text))
         if final or phrase is conversation.finder.current:
             conversation.interim = Text(phrase, text) if spoken and not final else None

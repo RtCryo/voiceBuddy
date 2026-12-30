@@ -15,6 +15,12 @@ START_FRAMES = 3
 FRAMES_BEFORE = 20
 PAUSE_FRAMES = 25
 MAX_FRAMES = 30 * FRAMES_PER_SECOND
+# A long phrase is recognized in parts while it goes on, so that its text does not take longer the longer
+# it was. A part ends in a short gap, or at the latest where the last seconds were quietest.
+PART_FRAMES = 8 * FRAMES_PER_SECOND
+PART_GAP_FRAMES = 3
+MAX_PART_FRAMES = 12 * FRAMES_PER_SECOND
+CUT_WITHIN_FRAMES = 2 * FRAMES_PER_SECOND
 
 # A person near the device is much louder than its loudspeaker. A sudden rise of the level starts a
 # phrase of its own, in which the quieter loudspeaker counts as silence.
@@ -54,10 +60,20 @@ class Phrase:
     interim_at: int = 0
     # The piece of sound in which it was noticed. Set by the caller.
     began: int = 0
+    # Frames of the earlier parts of the phrase.
+    earlier: int = 0
+    # Frames of this part that count as speech.
+    loud: int = 0
+    # This part has ended, but the phrase has not.
+    goes_on: bool = False
+
+    @property
+    def has_speech(self) -> bool:
+        return self.loud >= START_FRAMES or (self.nearby and self.loud >= NEARBY_FRAMES)
 
     def wants_interim(self) -> bool:
         every = NEARBY_INTERIM_FRAMES if self.nearby else INTERIM_FRAMES
-        return len(self.frames) - self.interim_at >= every and self.silent < INTERIM_MAX_SILENCE
+        return self.has_speech and len(self.frames) - self.interim_at >= every and self.silent < INTERIM_MAX_SILENCE
 
     def sound(self, last_frames: int | None = None) -> np.ndarray:
         """The sound at the level that the recognition needs."""
@@ -119,21 +135,46 @@ class PhraseFinder:
             return
         if level > floor:
             phrase.silent = 0
+            phrase.loud += 1
             # The first frame of a rise must not hide the second one.
             if not rises:
                 phrase.levels.append(level)
         else:
             phrase.silent += 1
         pause = NEARBY_PAUSE_FRAMES if phrase.nearby else PAUSE_FRAMES
-        if phrase.silent >= pause or len(phrase.frames) >= MAX_FRAMES:
+        if phrase.silent >= pause or phrase.earlier + len(phrase.frames) >= MAX_FRAMES:
             ended.append(phrase)
             self.current = None
             self._before = []
             self._loud = 0
+        elif len(phrase.frames) >= MAX_PART_FRAMES:
+            last = [level for _, level in phrase.frames[-CUT_WITHIN_FRAMES:]]
+            self._divide(phrase, len(last) - last.index(min(last)) - 1, floor, ended)
+        elif len(phrase.frames) >= PART_FRAMES and phrase.silent >= PART_GAP_FRAMES:
+            self._divide(phrase, 0, floor, ended)
+
+    def _divide(self, phrase: Phrase, keep: int, floor: float, ended: list[Phrase]) -> None:
+        """Ends a part of the phrase. Its last frames begin the next one."""
+        cut = len(phrase.frames) - keep
+        tail = phrase.frames[cut:]
+        del phrase.frames[cut:]
+        phrase.goes_on = True
+        ended.append(phrase)
+        self.current = Phrase(
+            phrase.number,
+            phrase.nearby,
+            tail,
+            phrase.levels[-MAX_PART_FRAMES:],
+            silent=phrase.silent,
+            interim_at=keep,
+            began=phrase.began,
+            earlier=phrase.earlier + cut,
+            loud=sum(level > floor for _, level in tail),
+        )
 
     def _begin(self, frames: list[tuple[np.ndarray, float]], loud: int, *, nearby: bool) -> None:
         self._count += 1
-        self.current = Phrase(self._count, nearby, list(frames), [level for _, level in frames[-loud:]])
+        self.current = Phrase(self._count, nearby, list(frames), [level for _, level in frames[-loud:]], loud=loud)
         # The words before a rise are the loudspeaker's, so a nearby phrase is worth a look at once.
         self.current.interim_at = 0 if nearby else len(frames)
         self._before = []

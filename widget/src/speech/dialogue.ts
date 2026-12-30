@@ -74,8 +74,8 @@ export class Dialogue {
       this.#events.interrupted()
     }
     if (!result.final) return
-    // "Stop" alone needs no answer. The next turn still says what was interrupted.
-    if (onlyStop && (this.#stoppedBy === result.phrase || this.#speaker.heardSince(result.startedAt))) return
+    // "Stop" alone needs no answer, nor does repeating it. The next turn still says what was interrupted.
+    if (onlyStop && (this.#stoppedBy === result.phrase || this.#interruptedSentence || this.#speaker.heardSince(result.startedAt))) return
     const interrupted = this.#interruptedSentence
     this.#interruptedSentence = undefined
     this.#events.turn(words, interrupted)

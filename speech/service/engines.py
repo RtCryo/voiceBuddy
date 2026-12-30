@@ -32,7 +32,8 @@ def load_parakeet(directory: Path):
         stream = recognizer.create_stream()
         stream.accept_waveform(RATE, samples)
         recognizer.decode_stream(stream)
-        return stream.result.text
+        # Sound that it cannot spell must not be read as a word.
+        return " ".join(stream.result.text.replace("<unk>", " ").split())
 
     return recognize
 

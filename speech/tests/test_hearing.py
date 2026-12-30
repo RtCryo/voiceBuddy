@@ -83,7 +83,20 @@ class PhraseTest(unittest.TestCase):
     def test_a_phrase_without_a_pause_ends_after_30_seconds(self):
         # The short gaps of speech keep the noise floor low; an even sound would become noise.
         ended = PhraseFinder().feed(tone(1, QUIET) + (tone(0.8, 0.01) + tone(0.2, QUIET)) * 31)
-        self.assertEqual([len(phrase.frames) for phrase in ended], [750])
+        self.assertEqual(sum(len(phrase.frames) for phrase in ended), 750)
+        self.assertEqual([phrase.number for phrase in ended], [1] * len(ended))
+        self.assertEqual([phrase.goes_on for phrase in ended], [True] * (len(ended) - 1) + [False])
+
+    def test_a_long_phrase_is_divided_in_a_gap_or_where_it_is_quietest(self):
+        (part,) = PhraseFinder().feed(tone(1, QUIET) + tone(7.6, 0.01) + tone(0.12, QUIET) + tone(0.5, 0.01))
+        self.assertEqual(len(part.frames), 20 + 190 + 3)
+        finder = PhraseFinder()
+        # The gaps are too short to divide it. The quietest one is near the end of the longest part.
+        words = tone(0.72, 0.01) + tone(0.08, 0.002)
+        (part,) = finder.feed(tone(1, QUIET) + words * 13 + tone(0.04, QUIET) + tone(1.48, 0.01))
+        self.assertEqual(len(part.frames), 20 + 260 + 1)
+        # Nothing is lost or doubled.
+        self.assertEqual(finder.current.earlier + len(finder.current.frames), 20 + 260 + 1 + 37)
 
     def test_steady_noise_becomes_the_floor(self):
         finder = PhraseFinder()
@@ -159,6 +172,31 @@ class HearingTest(unittest.TestCase):
         engine.free.set()
         answer = client.until(finals)
         self.assertEqual((answer["open"], answer["examined"]), (False, client.number))
+
+    def test_the_parts_of_a_long_phrase_become_one_text(self):
+        engine = Engine("One two", "three", "four five")
+        client = Client(Hearing(engine))
+        client.send(tone(1, QUIET))
+        # In pieces that are too long for provisional texts between them.
+        client.send(tone(7.6, 0.01) + tone(0.12, QUIET))
+        engine.started.acquire()
+        self.assertTrue(client.until(lambda _: client.hearing._idle == 2)["open"])
+        client.send(tone(0.8, 0.01))
+        answer = client.until(lambda answer: answer["texts"])
+        self.assertEqual(
+            [(text["phrase"], text["text"], text["final"]) for text in answer["texts"]], [(1, "One two three", False)]
+        )
+        client.send(tone(1.2, QUIET))
+        answer = client.until(finals)
+        self.assertEqual(finals(answer), ["One two four five"])
+        self.assertEqual((answer["texts"][0]["began"], answer["open"]), (2, False))
+
+    def test_the_silence_after_the_last_part_is_not_recognized(self):
+        engine = Engine("One two", "never")
+        client = Client(Hearing(engine))
+        client.send(tone(1, QUIET) + tone(7.6, 0.01) + tone(1.1, QUIET))
+        self.assertEqual(finals(client.until(finals)), ["One two"])
+        self.assertEqual(engine.texts, ["never"])
 
     def test_noise_closes_the_phrase_without_text(self):
         for heard in ("", " ... "):

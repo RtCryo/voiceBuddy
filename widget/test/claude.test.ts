@@ -226,6 +226,9 @@ describe('speaking', () => {
       expect(test.turns).toHaveLength(1)
       await pass(5000)
       expect(test.handlers.userSpeaking).toHaveBeenLastCalledWith(false)
+      // Somebody who is not sure repeats it.
+      await test.say('Stopp')
+      expect(test.turns).toHaveLength(1)
       // The next turn still says where.
       await test.say('was steht heute an')
       expect(test.turns[1]!.input).toHaveLength(2)
