@@ -120,6 +120,18 @@ describe('listening', () => {
 })
 
 describe('speaking', () => {
+  it('lets a text come late while something is being heard, but not after it', async () => {
+    const test = await connected()
+    await test.say('erzähl etwas')
+    await test.answer(text('Es war einmal. Er lebte lange. Und noch länger. Dann kam ein anderer.'), done())
+    await pass(200)
+    test.ear.state.examined = 1
+    await pass(7500)
+    expect(test.handlers.error).not.toHaveBeenCalled()
+    await pass(6000)
+    expect(test.handlers.error).toHaveBeenCalledExactlyOnceWith('speech-slow', expect.anything())
+  })
+
   it('starts with the first complete sentence', async () => {
     const test = await connected()
     await test.say('erzähl etwas')

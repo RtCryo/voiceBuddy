@@ -105,7 +105,7 @@ export function claudeConnection(
 
   return {
     async connect(media, ask) {
-      recognizer = new ServiceRecognizer(open(options.audio!, media), options.hear)
+      recognizer = new ServiceRecognizer(open(options.audio!, media), options.hear, () => speaker.sentence !== undefined)
       dialogue = new Dialogue({
         turn: heard,
         busy: () => running !== undefined || outstanding.size > 0,

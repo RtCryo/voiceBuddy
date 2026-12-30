@@ -23,6 +23,7 @@ type Piece = { recordedAt: number; answeredAt: number; last: number }
 export class ServiceRecognizer implements Recognizer {
   readonly #open: Microphone
   readonly #hear: Hear
+  readonly #speaking: () => boolean
   readonly #controller = new AbortController()
   #events!: RecognizerEvents
   #recording?: { stop(): void }
@@ -30,11 +31,14 @@ export class ServiceRecognizer implements Recognizer {
   #recorded = 0
   #pieces = new Map<number, Piece>()
   #examined = 0
+  #spokenAt = 0
   #waiting: { block: number; done(): void }[] = []
 
-  constructor(open: Microphone, hear: Hear) {
+  /** `speaking`: whether the assistant is heard now, so that nobody waits for a text. */
+  constructor(open: Microphone, hear: Hear, speaking: () => boolean = () => false) {
     this.#open = open
     this.#hear = hear
+    this.#speaking = speaking
   }
 
   async start(events: RecognizerEvents) {
@@ -153,7 +157,9 @@ export class ServiceRecognizer implements Recognizer {
     })
     // A phrase that ended in the next piece still waits for its text.
     const late = heard.examined < number ? this.#pieces.get(heard.examined + 1) : undefined
-    if (late && performance.now() - late.answeredAt > MAX_SPEECH_WAIT_MS) this.#fail('speech-slow')
+    const now = performance.now()
+    if (this.#speaking()) this.#spokenAt = now
+    if (late && now - Math.max(late.answeredAt, this.#spokenAt) > MAX_SPEECH_WAIT_MS) this.#fail('speech-slow')
   }
 }
 
