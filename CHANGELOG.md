@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.1](https://github.com/RtCryo/voiceBuddy/compare/v3.1.0...v3.1.1) (2026-12-30)
+
+
+### Bug fixes
+
+* **widget:** recognize the assistant's garbled question as its echo ([#24](https://github.com/RtCryo/voiceBuddy/issues/24)) ([58ff9a9](https://github.com/RtCryo/voiceBuddy/commit/58ff9a9cee6316667eaa32e27ff2c5c1541e0715))
+
 ## [3.1.0](https://github.com/RtCryo/voiceBuddy/compare/v3.0.0...v3.1.0) (2026-12-30)
 
 
