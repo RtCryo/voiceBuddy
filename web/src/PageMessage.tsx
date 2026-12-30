@@ -11,10 +11,14 @@ const covers = (message: DOMRect, top: number, element: Element) => {
 
 /**
  * The success or error of an action. It takes no height in the page and stays until the next action.
+ * A `failure` that can be tried again, such as signing out, stands beside them until that is done.
  * It lies at the lower edge, or at the upper one while it would cover the focused element or a Save button.
  * There it keeps below the strip of a narrow screen, so the navigation stays free.
  */
-export function PageMessage({ section, notice, error }: { section: string; notice: string; error: string }) {
+export function PageMessage({ section, notice, error, failure }: {
+  section: string; notice: string; error: string; failure?: { message: string; onRetry: () => void }
+}) {
+  const failed = failure?.message
   const box = useRef<HTMLDivElement>(null)
   /** The distance from the upper edge while the message lies there. */
   const [top, setTop] = useState<number>()
@@ -40,9 +44,9 @@ export function PageMessage({ section, notice, error }: { section: string; notic
 
   useLayoutEffect(() => {
     place()
-    const height = notice || error ? Math.max(0, box.current!.offsetHeight + 2 * GAP - PADDING) : 0
+    const height = notice || error || failed ? Math.max(0, box.current!.offsetHeight + 2 * GAP - PADDING) : 0
     setRoom((former) => height > former.height ? { ...former, height } : former)
-  }, [notice, error, place])
+  }, [notice, error, failed, place])
 
   useEffect(() => {
     const events = ['scroll', 'resize', 'focusin'] as const
@@ -52,6 +56,10 @@ export function PageMessage({ section, notice, error }: { section: string; notic
 
   return <>
     <div ref={box} className={`page-message${top === undefined ? '' : ' at-top'}`} style={{ top }}>
+      {failure && <div role="alert" className="notice notice-error">
+        <span>{failure.message}</span>
+        <button type="button" className="button button-secondary" onClick={failure.onRetry}>Try again</button>
+      </div>}
       {error && <div role="alert" className="notice notice-error">{error}</div>}
       <div role="status" aria-live="polite" className={notice ? 'notice notice-success' : 'sr-only'}>{notice}</div>
     </div>

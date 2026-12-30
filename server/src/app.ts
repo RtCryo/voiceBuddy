@@ -33,6 +33,8 @@ export type Dependencies = {
   speech: SpeechService
   metrics: Metrics
   authUrl: string
+  /** How long authBuddy may take to answer. */
+  authTimeoutMs?: number
   now?: () => Date
   log?: boolean
   staticDirs?: { web?: string; widget?: string }
@@ -45,6 +47,14 @@ const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/
 const MAX_WORDS = 8000
 /** A turn carries tool results, which can be long lists, and reports of confirmed actions. */
 const MAX_TURN_BYTES = 1024 * 1024
+const SIGN_IN_ACTIONS = ['token', 'refresh', 'logout']
+/** A code, a verifier, and an address. */
+const MAX_SIGN_IN_BYTES = 16 * 1024
+const RENEWAL_COOKIE = '__Secure-homebuddy-renewal='
+
+/** Of the cookies of this host, authBuddy gets the renewal cookie only. */
+const renewalCookie = (header: string | undefined) =>
+  (header ?? '').split(';').map((part) => part.trim()).filter((part) => part.startsWith(RENEWAL_COOKIE)).join('; ')
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -467,31 +477,60 @@ export function buildApp(dependencies: Dependencies) {
     return usage.view(current.timeZone, current.dailyLimitUsd)
   }))
 
-  // Sign-in of the settings web service, forwarded to authBuddy with the client address.
-  app.post('/api/auth/:action', async (request, reply) => {
-    const action = params(request).action
-    if (action !== 'login' && action !== 'register') return notFound(reply)
-    const forwarded = [request.headers['x-forwarded-for'], request.socket.remoteAddress].filter(Boolean).join(', ')
-    try {
-      const response = await fetch(`${dependencies.authUrl}/auth/${action}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': forwarded },
-        body: JSON.stringify(request.body ?? {}),
-        signal: AbortSignal.timeout(10_000),
-      })
-      return reply.code(response.status)
-        .type(response.headers.get('content-type') ?? 'application/json')
-        .send(await response.text())
-    } catch {
-      return reply.code(503).send({ message: 'Sign-in is temporarily unavailable.' })
-    }
+  // Single sign-on of the settings web service (root capability homebuddy-single-sign-on). Of authBuddy,
+  // this host forwards the exchange, the renewal, and the sign-out, and nothing else: passwords are entered
+  // at the auth host only. Nothing that passes here is logged or traced.
+  app.register(async (auth) => {
+    // The body goes on as it came. A renewal and a sign-out have none, also when they name a content type.
+    auth.removeAllContentTypeParsers()
+    auth.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: MAX_SIGN_IN_BYTES }, (_request, received, done) => done(null, received))
+
+    auth.post('/api/auth/:action', async (request, reply) => {
+      const action = params(request).action!
+      if (!SIGN_IN_ACTIONS.includes(action)) return notFound(reply)
+      const received = Buffer.isBuffer(request.body) && request.body.length > 0 ? request.body : undefined
+      // Traefik sets X-Forwarded-For itself; the address of this connection is added, as a proxy does.
+      const headers: Record<string, string> = {
+        'X-Forwarded-For': [request.headers['x-forwarded-for'], request.socket.remoteAddress].filter(Boolean).join(', '),
+      }
+      const { origin } = request.headers
+      if (origin !== undefined) headers.Origin = origin
+      const cookie = renewalCookie(request.headers.cookie)
+      if (cookie) headers.Cookie = cookie
+      if (received) headers['Content-Type'] = request.headers['content-type'] ?? 'application/json'
+      let response: Response
+      let answer: Buffer
+      try {
+        response = await fetch(`${dependencies.authUrl}/auth/${action}`, {
+          method: 'POST', headers, body: received && new Uint8Array(received),
+          // The cookie goes to this address only.
+          redirect: 'manual',
+          signal: AbortSignal.timeout(dependencies.authTimeoutMs ?? 10_000),
+        })
+        answer = Buffer.from(await response.arrayBuffer())
+      } catch {
+        // Not 401: that would tell the page that the user is signed out.
+        return reply.code(503).header('Cache-Control', 'no-store').send({ message: 'Sign-in is temporarily unavailable.' })
+      }
+      for (const name of ['content-type', 'cache-control', 'retry-after']) {
+        const value = response.headers.get(name)
+        if (value !== null) reply.header(name, value)
+      }
+      const cookies = response.headers.getSetCookie()
+      if (cookies.length) reply.header('set-cookie', cookies)
+      return reply.code(response.status).send(answer.length ? answer : undefined)
+    })
   })
 
   const directory = (url: string | undefined) => url && existsSync(url) ? url : undefined
   const widget = directory(dependencies.staticDirs?.widget)
   const web = directory(dependencies.staticDirs?.web)
   if (widget) app.register(fastifyStatic, { root: widget, prefix: '/voice/', index: false })
-  if (web) app.register(fastifyStatic, { root: web, prefix: '/', decorateReply: !widget })
+  if (web) {
+    app.register(fastifyStatic, { root: web, prefix: '/', decorateReply: !widget })
+    // The settings page also answers where authBuddy sends the browser back to.
+    app.get('/auth/callback', (_request, reply) => reply.sendFile('index.html', web))
+  }
 
   return { app, settings, usage, conversations }
 }
