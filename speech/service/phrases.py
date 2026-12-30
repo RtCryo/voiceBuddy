@@ -30,6 +30,8 @@ NEARBY_FRAMES = 2
 NEARBY_AFTER_FRAMES = 12
 NEARBY_FRAMES_BEFORE = 8
 NEARBY_PAUSE_FRAMES = 20
+# Around a word spoken nearby the loudspeaker is silenced, except this close to it: words begin and end quietly.
+NEARBY_KEPT_FRAMES = 3
 
 INTERIM_FRAMES = 18
 NEARBY_INTERIM_FRAMES = 10
@@ -78,8 +80,16 @@ class Phrase:
     def sound(self, last_frames: int | None = None) -> np.ndarray:
         """The sound at the level that the recognition needs."""
         frames = self.frames[-last_frames:] if last_frames else self.frames
-        gain = TARGET_LEVEL / max(1e-5, loudness([level for _, level in frames]))
+        # A short word nearby is less than a fifth of its phrase, most of which is the loudspeaker.
+        levels = self.levels if self.nearby else [level for _, level in frames]
+        gain = TARGET_LEVEL / max(1e-5, loudness(levels))
         samples = np.concatenate([samples for samples, _ in frames])
+        if self.nearby:
+            loud = np.array([level for _, level in frames]) > loudness(self.levels) / NEARBY_RISE
+            near = np.convolve(loud, np.ones(2 * NEARBY_KEPT_FRAMES + 1), "full")[
+                NEARBY_KEPT_FRAMES:-NEARBY_KEPT_FRAMES
+            ]
+            samples = samples * np.repeat(near > 0, FRAME)
         return np.clip(samples * min(MAX_GAIN, max(MIN_GAIN, gain)), -1, 1)
 
 

@@ -131,6 +131,15 @@ class PhraseTest(unittest.TestCase):
         (ended,) = finder.feed(tone(0.8, LOUDSPEAKER))
         self.assertIs(ended, nearby)
 
+    def test_the_loudspeaker_is_silent_around_a_word_spoken_nearby(self):
+        finder = PhraseFinder()
+        finder.feed(tone(1, QUIET) + tone(2, LOUDSPEAKER) + tone(0.28, PERSON))
+        (nearby,) = finder.feed(tone(0.8, LOUDSPEAKER))
+        levels = np.abs(nearby.sound()).reshape(-1, FRAME).max(axis=1)
+        # Three frames of it stay on either side of the seven of the word, which is raised to the usual level.
+        self.assertEqual([bool(level) for level in levels], [False] * 3 + [True] * 13 + [False] * 17)
+        self.assertAlmostEqual(float(levels.max()), 0.08, delta=0.005)
+
     def test_a_louder_word_of_the_same_speaker_is_no_other_voice(self):
         finder = PhraseFinder()
         self.assertEqual(finder.feed(tone(1, 0.01) + tone(0.5, 0.035) + tone(0.5, 0.01)), [])

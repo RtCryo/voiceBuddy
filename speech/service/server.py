@@ -6,6 +6,7 @@ import queue
 import re
 import select
 import socket
+import sys
 import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -66,7 +67,8 @@ class SpeechServer(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address) -> None:
         # The default prints the exception, which may quote what it worked on.
-        self.log("connection", "failed", 0)
+        if not isinstance(sys.exception(), ConnectionError):
+            self.log("connection", "failed", 0)
 
 
 class Handler(BaseHTTPRequestHandler):
