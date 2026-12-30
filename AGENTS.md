@@ -14,4 +14,4 @@ Implement every change on its own branch named after the change, created from an
 - Never commit secrets, `.env`, or API keys. Never store or log audio, transcripts, tool arguments, tool results, user tokens, or API keys.
 - Tests use the simulated provider; a test that calls a real provider needs the owner's consent.
 
-The UI follows the design system anatomy and token names of finanzBuddy, with the voiceBuddy palette.
+The UI follows [`web/DESIGN_SYSTEM.md`](web/DESIGN_SYSTEM.md): the shared anatomy and token names of calendarBuddy's reference, finanzBuddy's data tables, and the voiceBuddy palette.
