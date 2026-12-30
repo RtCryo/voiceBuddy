@@ -18,13 +18,13 @@ type Turn = { input: TurnInput[]; signal: AbortSignal; accept(): void; send(even
 /** Sentences sound for two seconds each. */
 const SENTENCE_MS = 2000
 
-async function connected(options: { accept?: boolean } = {}) {
+async function connected(options: { accept?: boolean; awaiting?: () => boolean } = {}) {
   const audio = fakeAudio()
   const voice = fakeVoice({ seconds: SENTENCE_MS / 1000 })
   const ear = fakeEar()
   const microphone = fakeMicrophone()
   const handlers = {
-    state: vi.fn(), userSpeaking: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
+    state: vi.fn(), userSpeaking: vi.fn(), said: vi.fn(), objected: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
   } satisfies ConnectionEvents
   const turns: Turn[] = []
   const turn = (input: TurnInput[], signal: AbortSignal) => {
@@ -41,7 +41,7 @@ async function connected(options: { accept?: boolean } = {}) {
     return accepted.promise
   }
   const connection = claudeConnection(handlers, {
-    language: 'de-DE', audio: audio.context, hear: ear.hear, speak: voice.speak, turn,
+    language: 'de-DE', audio: audio.context, hear: ear.hear, speak: voice.speak, turn, awaitingAnswer: () => options.awaiting?.() ?? false,
   }, () => microphone.open)
   const open = vi.fn(async () => ({ type: 'text-turns' }) as const)
   await connection.connect({} as MediaStream, open)
@@ -94,7 +94,7 @@ describe('listening', () => {
     microphone.open.mockRejectedValueOnce(new Error('no worklet'))
     const open = vi.fn()
     const connection = claudeConnection({ state: vi.fn() } as never, {
-      language: 'de-DE', audio: fakeAudio().context, hear: vi.fn(), speak: vi.fn(), turn: vi.fn(),
+      language: 'de-DE', audio: fakeAudio().context, hear: vi.fn(), speak: vi.fn(), turn: vi.fn(), awaitingAnswer: () => false,
     }, () => microphone.open)
     await expect(connection.connect({} as MediaStream, open)).rejects.toThrow()
     expect(open).not.toHaveBeenCalled()
@@ -463,5 +463,192 @@ describe('text helpers', () => {
     for await (const event of await voiceApi(() => 'token', send).turn('s1', [words('x')], new AbortController().signal)) events.push(event)
     expect(events).toEqual([text('é'), done()])
     expect(send).toHaveBeenCalledWith('/voice/api/sessions/s1/turns', expect.objectContaining({ body: '{"input":[{"type":"text","text":"x"}]}' }))
+  })
+})
+
+describe('answers to a review', () => {
+  const QUESTION = 'Ich habe den Termin vorbereitet. Ist das so richtig?'
+  /** The assistant asks, and `awaiting` says that a review is open. */
+  async function asking(question = QUESTION) {
+    const review = { open: true }
+    const test = await connected({ awaiting: () => review.open })
+    review.open = false
+    await test.say('mach einen Termin')
+    await test.answer(text(`${question} `), done())
+    review.open = true
+    await pass(300)
+    const last = () => test.turns.at(-1)!.input.at(-1)
+    return { ...test, review, last }
+  }
+  const afterwards = async (question?: string) => {
+    const test = await asking(question)
+    await pass(2 * SENTENCE_MS + 1000)
+    return test
+  }
+
+  it.each(['Да.', 'Ja', 'нет', 'no', 'так', 'genau'])('takes "%s" during the question, and stops speaking', async (word) => {
+    const test = await asking()
+    await test.say(word)
+    expect(test.handlers.state).toHaveBeenLastCalledWith('listening')
+    expect(test.last()).toEqual(words(word))
+    expect(test.handlers.said).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['Да.', 'Ja', 'нет', 'no'])('takes "%s" after the question', async (word) => {
+    const test = await afterwards()
+    await test.say(word)
+    expect(test.last()).toEqual(words(word))
+  })
+
+  it('takes it also while the answer is awaited', async () => {
+    const test = await connected({ awaiting: () => true })
+    await test.say('mach einen Termin')
+    await test.say('да')
+    expect(test.turns[0]!.signal.aborted).toBe(true)
+    expect(test.turns[1]!.input.at(-1)).toEqual(words('да'))
+  })
+
+  it.each([
+    ['the assistant\'s own word', 'vorbereitet', {}],
+    ['a misheard rest of the assistant\'s sentence', 'vorbereitet да', {}],
+    ['a longer rest beside one foreign word', 'Termin vorbereitet да', {}],
+    ['what follows a voice nearby and is much quieter', 'да', { echo: true }],
+  ] as const)('makes no answer of %s', async (_name, heard, phrase) => {
+    const test = await asking()
+    await test.say(heard, phrase)
+    expect(test.turns).toHaveLength(1)
+    expect(test.handlers.state).toHaveBeenLastCalledWith('speaking')
+    expect(test.handlers.said).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not take a word that the assistant has just said, also right after it', async () => {
+    const test = await asking('Ja oder nein?')
+    await pass(SENTENCE_MS - 400)
+    await test.say('nein')
+    expect(test.turns).toHaveLength(1)
+    // Later it cannot be the loudspeaker.
+    await pass(1000)
+    await test.say('nein')
+    expect(test.last()).toEqual(words('nein'))
+  })
+
+  it('takes the one word of the user out of a phrase spoken nearby', async () => {
+    const test = await asking()
+    await test.say('habe den Termin да', { nearby: true })
+    expect(test.last()).toEqual(words('да'))
+  })
+
+  it.each(['нет, отмени', 'no, leave it', 'Nein, so nicht', 'cancel it'])('hears the refusal "%s" during the question', async (refusal) => {
+    const test = await asking()
+    await test.say(refusal)
+    expect(test.last()).toEqual(words(refusal))
+  })
+
+  it('takes only the user\'s words of a refusal spoken nearby', async () => {
+    const test = await asking()
+    await test.say('habe den Termin nein danke', { nearby: true })
+    expect(test.last()).toEqual(words('nein danke'))
+  })
+
+  it('waits for the final text', async () => {
+    const test = await asking()
+    const began = test.ear.begins()
+    await pass(300)
+    test.ear.text('да', began, { final: false })
+    await pass(200)
+    expect(test.handlers.state).toHaveBeenLastCalledWith('speaking')
+    expect(test.turns).toHaveLength(1)
+    test.ear.text('да', began)
+    await pass(200)
+    expect(test.turns).toHaveLength(2)
+  })
+
+  it('keeps the usual rules without a review', async () => {
+    const test = await asking()
+    test.review.open = false
+    for (const word of ['да', 'ja', 'no']) await test.say(word)
+    expect(test.turns).toHaveLength(1)
+    expect(test.handlers.state).toHaveBeenLastCalledWith('speaking')
+  })
+})
+
+describe('what no turn carries during a review', () => {
+  const QUESTION = 'Ich habe den Termin vorbereitet. Ist das so richtig?'
+  async function asking(question = QUESTION) {
+    const review = { open: false }
+    const test = await connected({ awaiting: () => review.open })
+    await test.say('mach einen Termin')
+    await test.answer(text(`${question} `), done())
+    review.open = true
+    await pass(300)
+    return { ...test, review }
+  }
+
+  it.each(['Стоп.', 'Stopp', 'halt', 'Moment'])('reports a lone "%s", which only stops the assistant', async (word) => {
+    const test = await asking()
+    await test.say(word)
+    expect(test.handlers.state).toHaveBeenLastCalledWith('listening')
+    expect(test.turns).toHaveLength(1)
+    expect(test.handlers.objected).toHaveBeenCalled()
+  })
+
+  it('reports one that is heard among the words of the assistant', async () => {
+    const test = await asking()
+    await test.say('Ich habe den Termin стоп')
+    expect(test.turns).toHaveLength(1)
+    expect(test.handlers.objected).toHaveBeenCalled()
+  })
+
+  it('reports a provisional stop whose final text never comes, or is not the user\'s', async () => {
+    for (const final of ['never', 'echo'] as const) {
+      const test = await asking()
+      const began = test.ear.begins()
+      await pass(300)
+      test.ear.text('стоп', began, { final: false })
+      await pass(200)
+      expect(test.handlers.objected).not.toHaveBeenCalled()
+      if (final === 'never') test.ear.ends()
+      else test.ear.text('Ich habe den Termin vorbereitet', began)
+      await pass(200)
+      expect(test.turns).toHaveLength(1)
+      expect(test.handlers.objected).toHaveBeenCalledOnce()
+    }
+  })
+
+  it.each([
+    ['the assistant\'s own words', 'Ich habe den Termin vorbereitet', {}],
+    ['a stop word that the assistant says itself', 'Moment', {}],
+    ['what follows a voice nearby and is much quieter', 'стоп', { echo: true }],
+    ['a garbled rest beside words of the assistant', 'vorbereitet да', {}],
+  ] as const)('reports nothing for %s', async (_name, heard, phrase) => {
+    const test = await asking('Einen Moment, ich habe den Termin vorbereitet.')
+    await test.say(heard, phrase)
+    expect(test.handlers.objected).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a short remark while the microphone has not picked up the assistant', 'leave it', {}],
+    ['one spoken nearby', 'habe den Termin lieber so', { nearby: true }],
+    ['a refusal among words of the assistant', 'habe den Termin nicht', {}],
+  ] as const)('reports %s', async (_name, heard, phrase) => {
+    const test = await asking()
+    await test.say(heard, phrase)
+    expect(test.turns).toHaveLength(1)
+    expect(test.handlers.objected).toHaveBeenCalled()
+  })
+
+  it('reports no garbled remark once the loudspeaker is heard', async () => {
+    const test = await asking()
+    await test.say('Ich habe den Termin vorbereitet')
+    await test.say('leave it')
+    expect(test.handlers.objected).not.toHaveBeenCalled()
+  })
+
+  it('takes a stop in silence as a turn, and still reports it', async () => {
+    const test = await asking()
+    await pass(2 * SENTENCE_MS + 1000)
+    await test.say('Стоп')
+    expect(test.turns.at(-1)!.input.at(-1)).toEqual(words('Стоп'))
+    expect(test.handlers.objected).toHaveBeenCalledOnce()
   })
 })

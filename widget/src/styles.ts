@@ -9,7 +9,7 @@ export default `
     bottom: calc(var(--homebuddy-voice-bottom, 16px) + env(safe-area-inset-bottom));
     display: flex; align-items: center; gap: 12px; }
   button { font: inherit; cursor: pointer; }
-  button:focus-visible, a:focus-visible { outline: 3px solid var(--color-focus, var(--color-primary, #4f46b8)); outline-offset: 2px; }
+  button:focus-visible, a:focus-visible, .body:focus-visible { outline: 3px solid var(--color-focus, var(--color-primary, #4f46b8)); outline-offset: 2px; }
   .talk { display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 50%; color: #fff;
     background: var(--color-primary, #4f46b8); box-shadow: 0 8px 24px rgb(0 0 0 / 24%); }
   .talk[data-state="listening"], .talk[data-state="speaking"], .talk[data-state="working"], .talk[data-state="connecting"] {
@@ -20,6 +20,16 @@ export default `
   .status a { color: var(--color-primary, #4f46b8); font-weight: 600; }
   dialog { box-sizing: border-box; width: min(100% - 32px, 480px); max-height: 85vh; border: 0; border-radius: var(--radius-card, 14px); padding: 24px;
     background: var(--color-surface, #fff); color: var(--color-text, #344054); box-shadow: 0 20px 80px rgb(0 0 0 / 30%); }
+  /* Long details scroll, so that the title and the buttons stay in view. */
+  .confirm[open] { display: flex; flex-direction: column; max-height: min(85vh, calc(100% - 32px)); }
+  .body { flex: 0 1 auto; min-height: 3em; overflow: auto; overflow-wrap: anywhere; }
+  .countdown { flex: none; margin: 16px 0 0; color: var(--color-text-muted, #59677a); font-variant-numeric: tabular-nums; }
+  .countdown[hidden] { display: none; }
+  .hidden-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .confirm h2, .confirm .actions { flex: none; }
+  dl { margin: 8px 0 0; }
+  dt { font-size: 12px; color: var(--color-text-muted, #59677a); }
+  dd { margin: 0 0 8px; white-space: pre-wrap; color: var(--color-text-strong, #1e2a4a); }
   dialog::backdrop { background: rgb(30 42 74 / 55%); }
   h2 { margin: 0 0 16px; font-size: 17px; color: var(--color-text-strong, #1e2a4a); }
   p { font-size: 14px; line-height: 1.5; }

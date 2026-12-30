@@ -1,6 +1,6 @@
 import type { Heard } from '../../shared/speech.ts'
 import type {
-  ConfirmResponse, FailureCode, SessionRequest, SessionResponse, ToolCall, ToolCallsResponse, TurnEvent, TurnInput, Usage, VoiceConfig,
+  ConfirmResponse, Decider, FailureCode, SessionRequest, SessionResponse, ToolCall, ToolCallsResponse, TurnEvent, TurnInput, Usage, VoiceConfig,
 } from '../../shared/types.ts'
 
 export class ApiError extends Error {
@@ -53,8 +53,9 @@ export function voiceApi(getToken: () => string | null | undefined, send: typeof
     config: () => call<VoiceConfig>('/config'),
     openSession: (request: SessionRequest) => call<SessionResponse>('/sessions', request),
     toolCalls: (session: string, calls: ToolCall[]) => call<ToolCallsResponse>(`/sessions/${session}/tool-calls`, { calls }),
-    confirm: (session: string, confirmation: string, confirm: boolean) =>
-      call<ConfirmResponse>(`/sessions/${session}/confirmations/${confirmation}`, { confirm }),
+    /** `by`: who decided, if it was not a press. */
+    confirm: (session: string, confirmation: string, confirm: boolean, by?: Decider) =>
+      call<ConfirmResponse>(`/sessions/${session}/confirmations/${confirmation}`, { confirm, by }),
     usage: (session: string, seq: number, usage: Usage) =>
       call<{ limitReached: boolean }>(`/sessions/${session}/usage`, { seq, usage }),
     end: (session: string, durationSeconds: number, reason: string, code?: FailureCode) =>

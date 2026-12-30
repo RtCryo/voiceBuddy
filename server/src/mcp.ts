@@ -10,6 +10,8 @@ export type ProductTool = {
   destructive: boolean
   /** `none`, the name of the preview tool, or undefined when the product did not declare it. */
   confirmation: string | undefined
+  /** The product declares that the user may also confirm by voice, or by letting the time pass. */
+  review: boolean
 }
 
 export class ProductUnauthorized extends Error {}
@@ -71,6 +73,7 @@ export class Products {
         readOnly: tool.annotations?.readOnlyHint === true,
         destructive: tool.annotations?.destructiveHint === true,
         confirmation: typeof confirmation === 'string' ? confirmation : undefined,
+        review: tool._meta?.['homebuddy/confirmation-kind'] === 'review',
       }
     })
     this.#lists.set(product, { at: Date.now(), tools })

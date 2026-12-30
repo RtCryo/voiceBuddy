@@ -25,6 +25,8 @@ export type FakeTool = {
   name: string
   readOnly?: boolean
   confirmation?: string
+  kind?: string
+  destructive?: boolean
   run?: (args: Record<string, unknown>) => unknown | Promise<unknown>
 }
 
@@ -38,8 +40,11 @@ export async function fakeProduct(tools: FakeTool[]) {
       server.registerTool(tool.name, {
         description: `Does ${tool.name}`,
         inputSchema: fromJsonSchema({ type: 'object', properties: { id: { type: 'number' }, title: { type: 'string' } }, additionalProperties: false }),
-        annotations: { readOnlyHint: tool.readOnly ?? false, destructiveHint: tool.name.startsWith('delete') },
-        _meta: tool.confirmation ? { 'homebuddy/confirmation': tool.confirmation } : {},
+        annotations: { readOnlyHint: tool.readOnly ?? false, destructiveHint: tool.destructive ?? tool.name.startsWith('delete') },
+        _meta: {
+          ...(tool.confirmation ? { 'homebuddy/confirmation': tool.confirmation } : {}),
+          ...(tool.kind ? { 'homebuddy/confirmation-kind': tool.kind } : {}),
+        },
       }, async (args: unknown) => {
         calls.push({ name: tool.name, args: args as Record<string, unknown> })
         const result = await (tool.run?.(args as Record<string, unknown>) ?? { ok: tool.name })

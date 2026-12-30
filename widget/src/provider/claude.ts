@@ -35,7 +35,8 @@ export function claudeConnection(
   let recognizer: ServiceRecognizer | undefined
   let dialogue: Dialogue | undefined
 
-  function heard(words: string, interrupted?: string) {
+  function heard(words: string, startedAt: number, interrupted?: string) {
+    events.said(startedAt)
     // The user went on speaking, so an answer to the earlier words is not wanted.
     stop()
     if (interrupted) {
@@ -95,6 +96,7 @@ export function claudeConnection(
     } catch (error) {
       if (controller.signal.aborted) return
       running = undefined
+      report()
       // Not `instanceof ApiError`: this chunk must not import the entry script.
       const { code, message } = error as { code?: unknown; message: string }
       if (code === 'limit_reached') events.limit()
@@ -109,7 +111,9 @@ export function claudeConnection(
       dialogue = new Dialogue({
         turn: heard,
         busy: () => running !== undefined || outstanding.size > 0,
+        awaiting: options.awaitingAnswer,
         interrupted: stop,
+        objected: () => { if (!closed) events.objected() },
         hearing(active) {
           if (active === hearing) return
           hearing = active

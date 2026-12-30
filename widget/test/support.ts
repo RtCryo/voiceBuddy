@@ -13,7 +13,7 @@ export const config: VoiceConfig = {
 }
 
 export const confirmation: Confirmation = {
-  id: 'conf-1', title: 'Delete 2 appointments', items: [{ text: 'Dentist', details: 'Mon' }, { text: 'Call' }],
+  id: 'conf-1', kind: 'critical', title: 'Delete 2 appointments', items: [{ text: 'Dentist', details: 'Mon' }, { text: 'Call' }],
   danger: true, expiresInSeconds: 60,
 }
 

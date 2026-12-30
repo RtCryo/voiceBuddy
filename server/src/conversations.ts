@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
-  CANCEL_TOOL, type Confirmation, type ConfirmResponse, END_TOOL, type PageAction, type ToolCall,
-  type ToolCallResult, type ToolCallsResponse, type ToolDefinition,
+  CANCEL_TOOL, type ConfirmationItem, type ConfirmationKind, CONFIRM_TOOL, type ConfirmResponse,
+  type Decider, END_TOOL, type PageAction, type ToolCall, type ToolCallResult, type ToolCallsResponse, type ToolDefinition,
 } from '../../shared/types.ts'
 import type { Metrics } from './metrics.ts'
 import { type Products, type ProductTool, ProductTimeout, ProductUnauthorized, ProductUnavailable } from './mcp.ts'
@@ -12,15 +12,26 @@ import { span } from './tracing.ts'
 export const CONFIRMATION_SECONDS = 60
 const MAX_LOADED_TOOLS = 40
 const OPEN_PRODUCT = 'open_product'
-export const RESERVED_TOOLS = [OPEN_PRODUCT, END_TOOL, CANCEL_TOOL]
+export const RESERVED_TOOLS = [OPEN_PRODUCT, END_TOOL, CONFIRM_TOOL, CANCEL_TOOL]
+
+const AWAITING: Record<ConfirmationKind, string> = {
+  critical: 'Ask the user to press Confirm on screen.',
+  review: 'The details are on screen. Ask briefly whether everything is right, without reading them out.',
+}
+const STILL_WAITING: Record<ConfirmationKind, string> = {
+  critical: 'A confirmation is still waiting on screen, so nothing was changed. Ask the user to press Confirm or Cancel.',
+  review: 'Details are still waiting on screen, so nothing was changed. To correct them, call cancel_actions and then '
+    + 'the tool again with all values, in one response. Otherwise let the user decide about them first.',
+}
 
 type Loaded = { tools: ProductTool[]; context: unknown; used: number }
 type Pending = {
   id: string
+  kind: ConfirmationKind
   expiresAt: number
   actions: { product: string; tool: string; args: Record<string, unknown> }[]
 }
-type Preview = { title: string; items: Confirmation['items']; arguments: Record<string, unknown>; danger: boolean }
+type Preview = { title: string; items: ConfirmationItem[]; arguments: Record<string, unknown>; danger: boolean; review: boolean }
 type Outcome = { output: unknown; toolsChanged?: boolean; changed?: string; preview?: Preview & { product: string; tool: string } }
 
 export type Conversation = {
@@ -30,6 +41,10 @@ export type Conversation = {
   provider: string
   model: string
   openedAt: number
+  /** No conversation lasts longer, so nothing waits longer for a decision. */
+  maxSeconds: number
+  /** The page has reported the end. Nothing is confirmed after that. */
+  ended?: boolean
   seen: number
   pageActions: PageAction[]
   loaded: Map<string, Loaded>
@@ -56,14 +71,30 @@ const visible = (tools: ProductTool[]) => {
     && (tool.readOnly || tool.confirmation === 'none' || (tool.confirmation !== undefined && names.has(tool.confirmation))))
 }
 
-function asPreview(data: unknown, danger: boolean): Preview | null {
+/** Labelled details of an item. What is not text is left out, because the window shows it as it is. */
+function asFields(value: unknown): ConfirmationItem['fields'] {
+  if (!Array.isArray(value)) return undefined
+  const fields = value.flatMap((field: unknown) => {
+    const { label, value } = (field ?? {}) as { label?: unknown; value?: unknown }
+    return typeof label === 'string' && typeof value === 'string' ? [{ label, value }] : []
+  })
+  return fields.length ? fields : undefined
+}
+
+function asPreview(data: unknown, danger: boolean, review: boolean): Preview | null {
   const source = data as { title?: unknown; items?: unknown; arguments?: unknown } | null
   if (typeof source?.title !== 'string' || !Array.isArray(source.items) || typeof source.arguments !== 'object' || !source.arguments)
     return null
-  const items = source.items.map((item: unknown) => typeof item === 'string'
-    ? { text: item }
-    : { text: String((item as { text?: unknown }).text ?? ''), details: (item as { details?: string }).details })
-  return { title: source.title, items, arguments: source.arguments as Record<string, unknown>, danger }
+  const items = source.items.map((item: unknown): ConfirmationItem => {
+    if (typeof item === 'string') return { text: item }
+    const { text, details, fields } = (item ?? {}) as { text?: unknown; details?: unknown; fields?: unknown }
+    return {
+      text: String(text ?? ''),
+      details: typeof details === 'string' ? details : undefined,
+      fields: asFields(fields),
+    }
+  })
+  return { title: source.title, items, arguments: source.arguments as Record<string, unknown>, danger, review }
 }
 
 export class Conversations {
@@ -82,7 +113,7 @@ export class Conversations {
 
   /** Prepares a conversation: the current product's tools and context, and the list of the others. */
   async prepare(input: {
-    account: string; product: string; provider: string; model: string; pageActions: PageAction[]
+    account: string; product: string; provider: string; model: string; pageActions: PageAction[]; maxSeconds: number
   }, token: string): Promise<Conversation> {
     const conversation: Conversation = {
       ...input, id: randomUUID(), openedAt: this.#now(), seen: this.#now(),
@@ -131,6 +162,13 @@ export class Conversations {
     conversation.textTimer.unref()
   }
 
+  /** The page has reported the end of the conversation. */
+  end(conversation: Conversation) {
+    conversation.ended = true
+    conversation.pending = undefined
+    this.forget(conversation)
+  }
+
   /** Discards the words. The record stays, so that late reports still find it. */
   forget(conversation: Conversation) {
     clearTimeout(conversation.textTimer)
@@ -177,6 +215,13 @@ export class Conversations {
     }
     result.push(
       { name: END_TOOL, description: 'End the voice conversation.', parameters: empty },
+      // Always offered, so that the list does not change during a conversation. The widget decides.
+      {
+        name: CONFIRM_TOOL,
+        description: 'Store what is waiting on screen for review, after the user has clearly agreed. '
+          + 'It never works for deletions and other critical actions.',
+        parameters: empty,
+      },
       { name: CANCEL_TOOL, description: 'Discard the actions waiting for confirmation on screen.', parameters: empty },
     )
     return result
@@ -211,7 +256,7 @@ export class Conversations {
   #waiting(conversation: Conversation) {
     if (conversation.pending && conversation.pending.expiresAt <= this.#now()) {
       conversation.pending = undefined
-      this.#metrics.confirmations.inc({ decision: 'expired' })
+      this.#metrics.confirmations.inc({ decision: 'expired', by: 'timeout' })
     }
     return conversation.pending
   }
@@ -227,7 +272,8 @@ export class Conversations {
         let outcome = conversation.calls.get(call.callId)
         const repeated = outcome !== undefined
         if (!outcome) {
-          outcome = this.#run(conversation, call, token, previews.length > 0)
+          const earlier = previews.length ? previews.every((preview) => preview.review) ? 'review' : 'critical' : undefined
+          outcome = this.#run(conversation, call, token, earlier)
           conversation.calls.set(call.callId, outcome)
           outcome.catch(() => conversation.calls.delete(call.callId))
         }
@@ -240,27 +286,40 @@ export class Conversations {
       }
       const response: ToolCallsResponse = { results, changed: [...changed] }
       if (toolsChanged) response.tools = this.tools(conversation)
-      if (previews.length) {
+      // The conversation may have ended while a preview was fetched.
+      if (previews.length && !conversation.ended) {
+        // One critical action makes the whole window critical.
+        const kind: ConfirmationKind = previews.every((preview) => preview.review) ? 'review' : 'critical'
+        for (const { output } of results) {
+          const waiting = output as { status?: string; message?: string } | null
+          if (waiting?.status === 'awaiting_confirmation') waiting.message = AWAITING[kind]
+        }
+        const now = this.#now()
+        // A review lasts as long as the conversation, because pauses must not use up its time.
+        const expiresAt = kind === 'critical' ? now + CONFIRMATION_SECONDS * 1000
+          : conversation.openedAt + conversation.maxSeconds * 1000
         conversation.pending = {
           id: randomUUID(),
-          expiresAt: this.#now() + CONFIRMATION_SECONDS * 1000,
+          kind,
+          expiresAt,
           actions: previews.map((preview) => ({ product: preview.product, tool: preview.tool, args: preview.arguments })),
         }
         response.confirmation = {
           id: conversation.pending.id,
+          kind,
           title: previews.length === 1 ? previews[0]!.title : `Confirm ${previews.length} actions`,
           items: previews.flatMap((preview) => previews.length === 1
             ? preview.items
             : preview.items.map((item) => ({ ...item, text: `${preview.title}: ${item.text}` }))),
           danger: previews.some((preview) => preview.danger),
-          expiresInSeconds: CONFIRMATION_SECONDS,
+          expiresInSeconds: Math.max(0, Math.round((expiresAt - now) / 1000)),
         }
       }
       return response
     })
   }
 
-  async #run(conversation: Conversation, call: ToolCall, token: string, previewed: boolean): Promise<Outcome> {
+  async #run(conversation: Conversation, call: ToolCall, token: string, previewed: ConfirmationKind | undefined): Promise<Outcome> {
     let args: Record<string, unknown>
     try {
       const parsed: unknown = JSON.parse(call.arguments || '{}')
@@ -291,14 +350,10 @@ export class Conversations {
 
     if (writes && (conversation.pending || (previewed && tool.confirmation === 'none'))) {
       this.#metrics.toolCalls.inc({ product, outcome: 'rejected' })
-      return {
-        output: {
-          status: 'rejected',
-          error: 'A confirmation is still waiting on screen, so nothing was changed. Ask the user to press Confirm or Cancel.',
-        },
-      }
+      return { output: { status: 'rejected', error: STILL_WAITING[conversation.pending?.kind ?? previewed!] } }
     }
 
+    // The tool has a preview, so it waits for the user: critical, or a review.
     const critical = writes && tool.confirmation !== 'none'
     return span('tool_call', { 'voicebuddy.tool': `${product}__${tool.name}` }, async () => {
       try {
@@ -308,14 +363,15 @@ export class Conversations {
           return { output: result.data }
         }
         if (critical) {
-          const preview = asPreview(result.data, tool.destructive)
+          const preview = asPreview(result.data, tool.destructive, tool.review && !tool.destructive)
           if (!preview) {
             this.#metrics.toolCalls.inc({ product, outcome: 'error' })
             return { output: { error: 'The product could not describe this action, so nothing was changed.' } }
           }
           this.#metrics.toolCalls.inc({ product, outcome: 'preview' })
           return {
-            output: { status: 'awaiting_confirmation', message: 'Ask the user to press Confirm on screen.' },
+            // The message depends on the other actions of the request.
+            output: { status: 'awaiting_confirmation', message: '' },
             preview: { ...preview, product, tool: tool.name },
           }
         }
@@ -342,13 +398,21 @@ export class Conversations {
     throw error
   }
 
-  /** Runs or discards the pending actions. Returns null when the confirmation is not valid. */
-  confirm(conversation: Conversation, id: string, confirm: boolean, token: string): Promise<ConfirmResponse | null> {
+  /**
+   * Runs or discards the pending actions. Returns null when the confirmation is not valid, and `press`
+   * when only a press may confirm it; it then stays pending.
+   */
+  confirm(
+    conversation: Conversation, id: string, confirm: boolean, by: Decider, token: string,
+  ): Promise<ConfirmResponse | 'press' | null> {
+    // A request that arrives after the end runs nothing. One that arrived before it, and waits, does.
+    const late = conversation.ended === true
     return this.#serial(conversation, async () => {
       const pending = this.#waiting(conversation)
-      if (pending?.id !== id) return null
+      if (pending?.id !== id || (confirm && late)) return null
+      if (confirm && by !== 'button' && pending.kind !== 'review') return 'press'
       conversation.pending = undefined
-      this.#metrics.confirmations.inc({ decision: confirm ? 'confirmed' : 'cancelled' })
+      this.#metrics.confirmations.inc({ decision: confirm ? 'confirmed' : 'cancelled', by })
       if (!confirm) return { outcome: 'cancelled', results: [], changed: [] }
       const results: ConfirmResponse['results'] = []
       const changed = new Set<string>()

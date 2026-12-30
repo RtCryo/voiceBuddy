@@ -54,7 +54,7 @@ function distance(a: string, b: string) {
 }
 
 /** Whether one word may be the other one as the recognition garbled it: "стамодей" for "стоматолога". */
-const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4
+export const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4
   && (a.slice(0, 4) === b.slice(0, 4) || distance(a, b) <= Math.max(a.length, b.length) * 0.4))
 
 /** In a phrase spoken nearby, a word that resembles a stop word counts as one: "Scope" for "Стоп". */

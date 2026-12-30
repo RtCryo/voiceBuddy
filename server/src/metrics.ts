@@ -13,7 +13,7 @@ export function createMetrics() {
     tokens: counter('tokens_total', 'Tokens by kind', ['provider', 'kind']),
     cost: counter('cost_usd_total', 'Estimated cost in USD', ['provider', 'product']),
     toolCalls: counter('tool_calls_total', 'Tool calls by outcome', ['product', 'outcome']),
-    confirmations: counter('confirmations_total', 'Confirmations by decision', ['decision']),
+    confirmations: counter('confirmations_total', 'Confirmations by decision and who decided', ['decision', 'by']),
     providerErrors: counter('provider_errors_total', 'Failed provider requests', ['provider']),
     speechRequests: counter('speech_requests_total', 'Work of the speech service by outcome', ['operation', 'outcome']),
     speechSeconds: new Histogram({

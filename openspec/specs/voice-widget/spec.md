@@ -38,7 +38,7 @@ Its distances and the room it reserves SHALL follow the CSS custom properties of
 - **THEN** the button is 56 px from the right and 38 px from the bottom, and the element takes no height
 
 ### Requirement: Conversations end cleanly
-The widget SHALL end the conversation on a second press, when the user asks to stop, after the silence timeout while no confirmation window is open, at the maximum duration, when the page is hidden or closed, when the token disappears, when the daily limit is reported, and when the connection fails. Every end SHALL release the microphone, close the provider connection, discard pending confirmations, and report duration and reason.
+The widget SHALL end the conversation on a second press, when the user asks to stop, after the silence timeout while no confirmation window is open, at the maximum duration, when the page is hidden or closed, when the token disappears, when the daily limit is reported, and when the connection fails. When a review is open and the user asks to stop or the daily limit is reported, the end SHALL wait until the review is decided. Every end SHALL release the microphone, close the provider connection, discard pending confirmations, say that nothing was saved if a review was among them, and report duration and reason.
 
 #### Scenario: Page hidden
 - **WHEN** the tab is hidden during a conversation
@@ -47,6 +47,14 @@ The widget SHALL end the conversation on a second press, when the user asks to s
 #### Scenario: Microphone denied
 - **WHEN** the user denies microphone access
 - **THEN** no session is opened and the widget explains how to allow it
+
+#### Scenario: Goodbye with an open review
+- **WHEN** the model requests a reviewed tool and the end of the conversation in one response
+- **THEN** the window opens, and the conversation ends after it is decided and the result has been spoken
+
+#### Scenario: Page hidden with an open review
+- **WHEN** the tab is hidden while a review is open
+- **THEN** the review is discarded, and the status line says that nothing was saved
 
 ### Requirement: Tool calls are run through voiceBuddy
 The widget SHALL pass all tool calls of one model response to voiceBuddy in one request with the current token, and hand the results to the model. Page actions SHALL run in the browser and SHALL only change what is displayed. After data changed, it SHALL call `onChanged` with the changed products. On a 401 it SHALL end the conversation and call `onUnauthorized`.
@@ -60,14 +68,14 @@ The widget SHALL pass all tool calls of one model response to voiceBuddy in one 
 - **THEN** `onChanged` is called with `calendarbuddy`
 
 ### Requirement: The confirmation window lists what will happen
-When voiceBuddy returns a pending confirmation, the widget SHALL open a modal dialog in the browser's top layer showing the title, items, and details from the preview. **Cancel** SHALL have the initial focus, **Confirm** SHALL be a danger button for deletions, and Escape SHALL cancel. The dialog SHALL close without running anything after 60 seconds or when the conversation ends. The result of a confirmation SHALL be reported to the model, followed by a request for a spoken reply.
+When voiceBuddy returns a pending confirmation, the widget SHALL open a modal dialog in the browser's top layer showing the title, items, details, and labelled fields from the preview, inserted as plain text. **Confirm** SHALL be a danger button for deletions, and Escape SHALL cancel. The buttons SHALL stay visible at a width of 360 px, however long the texts are. For critical actions, **Cancel** SHALL have the initial focus, and the dialog SHALL close without running anything after 60 seconds or when the conversation ends. The result of a confirmation SHALL be reported to the model, followed by a request for a spoken reply.
 
 #### Scenario: Confirm
 - **WHEN** the user presses Confirm
 - **THEN** the widget sends the confirmation id once, shows the result, and the model names any action that failed
 
 #### Scenario: Timeout
-- **WHEN** 60 seconds pass without a decision
+- **WHEN** 60 seconds pass without a decision on a critical action
 - **THEN** the dialog closes, nothing runs, and the model is told that the actions were discarded
 
 ### Requirement: A notice names the recipients before the microphone
@@ -99,3 +107,86 @@ Before the notice, the microphone, and a session, the widget SHALL check that th
 #### Scenario: No microphone access
 - **WHEN** the browser offers no recording to the page
 - **THEN** the status line says so, and no session is requested
+
+### Requirement: A review is decided by voice, press, or time
+For a review, the confirmation window SHALL have the initial focus on **Confirm** and SHALL show how many seconds remain until it confirms by itself. The countdown SHALL be 15 seconds. It SHALL run only while neither the user nor the assistant speaks and no action runs, and SHALL start again from 15 seconds after each interruption. The user SHALL count as speaking from the beginning of the speech until its words are recognized or it is dropped as noise. Before the countdown confirms, the widget SHALL make sure that all sound recorded until then has been examined; if this fails, nothing SHALL be confirmed. Assistive technology SHALL be told once about the countdown, not every second.
+
+When the countdown ends, or the user presses Confirm, the widget SHALL close the window, confirm once, and have the assistant say the result; once the daily limit is reached, the status line alone SHALL show it. When the model calls `confirm_actions`, the widget SHALL confirm a review only if the user has said something that began after the window opened, and SHALL never confirm a critical action this way. While a review is open, a single spoken word, however short, SHALL count as an answer, also while the assistant speaks, and so SHALL a phrase with a refusal whose words are not the assistant's. The assistant's own voice in the microphone, even when misheard, SHALL NOT count as one. After the daily limit is reported, once the user has said something about a review, only a press SHALL confirm it. In the all-in-one mode the widget SHALL confirm by time only while the connection to the provider is up.
+
+In the composed mode time SHALL no longer confirm a review once a lone stop word of the user is recognized while it is open, whether or not it becomes a turn, or once the user's speech about it that may refuse it is dropped. The widget SHALL then show that it waits for a press, and a press or a later spoken yes SHALL still confirm, and a spoken no or **Cancel** SHALL still discard. The window SHALL stay open, and the next window SHALL count down again. The assistant's own voice SHALL NOT have this effect where it can be told apart, and critical actions SHALL NOT be affected. In the all-in-one mode, where the widget has no words, the instructions SHALL tell the assistant to take a lone stop word as a refusal.
+
+#### Scenario: Time runs out
+- **WHEN** 15 seconds pass in silence after the assistant has asked
+- **THEN** the window closes, the action runs once, and the assistant says that it was saved
+
+#### Scenario: User speaks
+- **WHEN** the user speaks with 3 seconds left and the assistant answers a question about the appointment
+- **THEN** the countdown stops, and starts again at 15 after the answer
+
+#### Scenario: No in the last second
+- **WHEN** the user begins to say "нет" with one second left, and the text is ready only two seconds later
+- **THEN** the countdown stops, nothing is stored, and the answer cancels the review
+
+#### Scenario: Sound still on its way
+- **WHEN** the countdown ends while recorded sound with the beginning of an answer has not been examined yet
+- **THEN** nothing is stored before it is examined, and the answer decides
+
+#### Scenario: Speech service stops during the countdown
+- **WHEN** the speech service no longer answers when the countdown ends
+- **THEN** nothing is stored, the conversation ends, and the status line says so
+
+#### Scenario: Words from before the window
+- **WHEN** the text of something said before the window opened arrives after it has opened, and the model calls `confirm_actions`
+- **THEN** nothing is confirmed, and the window stays open
+
+#### Scenario: Assistant misheard as yes
+- **WHEN** the loudspeaker plays the assistant's question, nobody speaks, and a rest of it is recognized as "да"
+- **THEN** it is not sent as an answer, and nothing is stored because of it
+
+#### Scenario: Short yes during the question
+- **WHEN** the user says only "да" while the assistant is still asking, in the composed mode
+- **THEN** the assistant stops speaking, and the review is confirmed
+
+#### Scenario: Short refusal during the question
+- **WHEN** the user says "нет, отмени" while the assistant is still asking, in the composed mode
+- **THEN** the words reach the assistant, and the countdown does not store the record meanwhile
+
+#### Scenario: Stop during the question
+- **WHEN** the user says only "Стоп" while the assistant is still asking, in the composed mode
+- **THEN** the assistant stops speaking, the window stays open, and nothing is stored by time
+
+#### Scenario: Stop while it says that it saves
+- **WHEN** the countdown has ended and a lone stop word is recognized in the sound that is still being examined
+- **THEN** nothing is stored, and the window waits for a press or an answer
+
+#### Scenario: Stop in the assistant's own words
+- **WHEN** the question contains "Moment" and the microphone picks it up
+- **THEN** the countdown is not held by it
+
+#### Scenario: Short remark that is dropped
+- **WHEN** the user says "leave it" over the question, the usual rules drop it, and the microphone has not picked up the assistant
+- **THEN** nothing is stored by time
+
+#### Scenario: Said after the daily limit
+- **WHEN** the daily limit has been reported and the user says something about the open review
+- **THEN** nothing is stored by time, and Confirm and Cancel still work
+
+#### Scenario: Model confirms by itself
+- **WHEN** the model calls `confirm_actions` although the user has not spoken since the window opened
+- **THEN** nothing is confirmed, and the window stays open
+
+#### Scenario: Spoken yes for a deletion
+- **WHEN** the window shows a deletion and the model calls `confirm_actions`
+- **THEN** nothing is deleted, and the assistant asks for a press on Confirm
+
+#### Scenario: Press and time together
+- **WHEN** the user presses Confirm in the moment the countdown ends
+- **THEN** the action runs once
+
+#### Scenario: Correction
+- **WHEN** the model cancels the review and requests the tool with a new time in one response
+- **THEN** the window shows the new time with a new countdown, and the earlier version is not stored
+
+#### Scenario: Saving fails
+- **WHEN** the product rejects the action after the confirmation
+- **THEN** the status line and the assistant say that it was not saved, and why
