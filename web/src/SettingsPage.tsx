@@ -2,6 +2,8 @@ import { type ReactNode, useCallback, useEffect, useId, useState } from 'react'
 import type { SettingsView, UsageView } from '../../shared/types.ts'
 import { api, RequestError } from './api.ts'
 import { AppShell, type Page } from './AppShell.tsx'
+import { ErrorNotice } from './ErrorNotice.tsx'
+import { PageMessage } from './PageMessage.tsx'
 import { SpeechFields } from './SpeechFields.tsx'
 
 const LANGUAGES = [['auto', 'Automatic'], ['en', 'English'], ['de', 'German'], ['fr', 'French'], ['ru', 'Russian'], ['uk', 'Ukrainian']]
@@ -10,12 +12,7 @@ const usd = (value: number) => `$${value.toFixed(value !== 0 && value < 0.1 ? 3 
 
 type Run = (request: () => Promise<SettingsView>, done: string) => Promise<boolean>
 
-const PAGES: Record<Page, { title: string; description: string }> = {
-  model: { title: 'Voice model', description: 'Who listens, answers, and speaks in every homeBuddy tool.' },
-  conversation: { title: 'Conversation', description: 'The language, and when a conversation ends.' },
-  products: { title: 'Products', description: 'The tools that can be controlled by voice.' },
-  costs: { title: 'Costs', description: 'What the conversations are estimated to cost, and how much they may cost.' },
-}
+const PAGES: Record<Page, string> = { model: 'Voice model', conversation: 'Conversation', products: 'Products', costs: 'Costs' }
 
 const currentPage = (): Page => {
   const name = window.location.hash.slice(2)
@@ -28,12 +25,14 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
   const [page, setPage] = useState(currentPage)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [loadError, setLoadError] = useState('')
   useEffect(() => {
     // A message belongs to the view it appeared on.
     const change = () => {
       setPage(currentPage())
       setNotice('')
       setError('')
+      setLoadError('')
     }
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
@@ -49,6 +48,7 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
   }, [onSignOut])
 
   const load = useCallback(async () => {
+    setLoadError('')
     try {
       const [settings, costs] = await Promise.all([
         api<SettingsView>('GET', '/api/settings'), api<UsageView>('GET', '/api/usage'),
@@ -56,9 +56,10 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
       setView(settings)
       setUsage(costs)
     } catch (failure) {
-      fail(failure)
+      if (failure instanceof RequestError && failure.status === 401) return onSignOut()
+      setLoadError(failure instanceof Error ? failure.message : 'Something went wrong. Try again.')
     }
-  }, [fail])
+  }, [onSignOut])
 
   // Conversations add to the usage while the page is open, so each view loads afresh.
   useEffect(() => { void load() }, [load, page])
@@ -97,16 +98,10 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <AppShell page={page} ready={ready} onSignOut={onSignOut}>
-      <header className="page-heading">
-        <div>
-          <h1>{PAGES[page].title}</h1>
-          <p>{PAGES[page].description}</p>
-        </div>
-      </header>
-      {/* Stays in sight: the buttons that lead to a message can be far down the page. */}
-      {error && <div role="alert" className="notice notice-error sticky top-2 z-10">{error}</div>}
-      <div role="status" aria-live="polite" className={notice ? 'notice notice-success sticky top-2 z-10' : 'sr-only'}>{notice}</div>
-      {!view || !usage || !form ? <p className="hint">Loading…</p> : (
+      <div className="page-heading"><h1>{PAGES[page]}</h1></div>
+      {!view || !usage || !form ? (
+        loadError ? <ErrorNotice message={loadError} onRetry={() => void load()} /> : <p className="hint" role="status">Loading…</p>
+      ) : (
         <div className="stack">
           {page === 'model' && <VoiceModel {...form} onTest={test} />}
           {page === 'conversation' && <Conversation {...form} />}
@@ -125,6 +120,8 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
           )}
         </div>
       )}
+      {/* Without data the failure stands in its place; above shown data it is a message like any other. */}
+      <PageMessage section={page} notice={notice} error={error || (view && usage ? loadError : '')} />
     </AppShell>
   )
 }
@@ -159,9 +156,9 @@ function Field({ label, hint, error, className = '', children }: {
   return (
     <div className={`field ${className}`}>
       <label htmlFor={id}>{label}</label>
-      {children({ id, 'aria-invalid': error !== undefined, 'aria-describedby': hint ? `${id}-hint` : undefined })}
+      {children({ id, 'aria-invalid': error !== undefined, 'aria-describedby': [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined })}
       {hint && <small id={`${id}-hint`}>{hint}</small>}
-      {error && <span className="field-error">{error}</span>}
+      {error && <span id={`${id}-error`} className="field-error">{error}</span>}
     </div>
   )
 }
@@ -267,7 +264,7 @@ function VoiceModel({ view, run, fieldErrors, onTest }: FormProps & { onTest: (p
 
   return (
     <SettingsForm title="Voice control" draft={draft} run={run}>
-      <label className="check-label">
+      <label className="check-label check-row">
         <input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
         Voice control is on
       </label>
@@ -362,6 +359,7 @@ function Limit({ view, run, fieldErrors }: FormProps) {
 function Products({ view, run }: { view: SettingsView; run: Run }) {
   return (
     <Section title="Products">
+      <p className="hint">The tools that can be controlled by voice.</p>
       {view.products.length === 0 && <p className="hint">No product is connected.</p>}
       <ul className="product-list">
         {view.products.map((product) => (
@@ -422,10 +420,11 @@ function Costs({ usage, limit }: { usage: UsageView; limit: number }) {
         <div className="surface metric"><dt>Daily limit</dt><dd>{usd(limit)}</dd></div>
         <div className="surface metric"><dt>This month</dt><dd>{usd(usage.monthUsd)}</dd></div>
       </dl>
+      <p className="hint">All amounts are estimates.</p>
       {usage.days.length === 0 ? (
         <div className="surface empty-state"><h2>No conversations this month</h2><p className="hint">Use the voice button in a homeBuddy tool.</p></div>
       ) : (
-        <div className="surface table-wrap">
+        <div className="surface table-wrap" role="region" aria-label="Costs per day and product" tabIndex={0}>
           <table>
             <caption className="sr-only">Estimated cost per day and product</caption>
             <thead><tr><th>Day</th><th>Product</th><th>Conversations</th><th className="number">Estimate</th></tr></thead>

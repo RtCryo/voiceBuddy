@@ -46,7 +46,7 @@ beforeEach(() => {
     return new Response(answer instanceof Uint8Array ? answer.slice() : JSON.stringify(answer), { status })
   })
 })
-afterEach(() => { cleanup(); sessionStorage.clear(); window.location.hash = ''; vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); sessionStorage.clear(); localStorage.clear(); window.location.hash = ''; vi.unstubAllGlobals() })
 
 const violations = async () => (await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } }))
   .violations.map((violation) => violation.id)
@@ -314,5 +314,167 @@ describe('speech of Claude', () => {
     expect(within(voice()).getAllByRole('option').map((option) => option.textContent)).toEqual(['marin'])
     expect(screen.queryByLabelText(/^Temperature/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull()
+  })
+})
+
+describe('shell', () => {
+  const nav = () => screen.getByRole('navigation', { name: 'Main navigation' })
+  const link = (name: string) => within(nav()).getByRole('link', { name: new RegExp(`^${name}`) })
+  const shell = () => document.querySelector('.app-shell')!
+
+  it('has the sidebar with four sections, the email, and sign-out, and no top bar, breadcrumb, or footer', async () => {
+    sessionStorage.setItem('voicebuddy.token', `x.${btoa(JSON.stringify({ email: 'ada@example.test' }))}.y`)
+    render(<App />)
+    await screen.findByText('OpenAI API key')
+    expect(within(nav()).getAllByRole('link').map((entry) => entry.getAttribute('title')))
+      .toEqual(['Voice model (not ready)', 'Conversation', 'Products', 'Costs'])
+    expect(link('Voice model').getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('link', { name: 'voiceBuddy home' })).toBeTruthy()
+    expect(screen.getByText('ada@example.test').getAttribute('title')).toBe('ada@example.test')
+    expect(screen.queryByRole('banner')).toBeNull()
+    expect(screen.queryByRole('contentinfo')).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
+    await open('Products')
+    expect(link('Products').getAttribute('aria-current')).toBe('page')
+    expect(link('Voice model').getAttribute('aria-current')).toBeNull()
+  })
+
+  it('signs out', async () => {
+    await signedIn()
+    const button = screen.getByRole('button', { name: 'Sign out' })
+    expect(button.getAttribute('title')).toBe('Sign out')
+    fireEvent.click(button)
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
+    expect(sessionStorage.getItem('voicebuddy.token')).toBeNull()
+  })
+
+  it('collapses the sidebar, keeps the link names, and remembers the choice', async () => {
+    await signedIn()
+    expect(shell().className).toBe('app-shell')
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(shell().classList.contains('collapsed')).toBe(true)
+    expect(localStorage.getItem('voicebuddy.sidebar-collapsed')).toBe('yes')
+    expect(screen.getByRole('link', { name: /^Voice model ?\(not ready\)$/ }).getAttribute('title')).toBe('Voice model (not ready)')
+    expect(screen.getByRole('link', { name: 'Costs' }).getAttribute('title')).toBe('Costs')
+    expect(await violations()).toEqual([])
+
+    cleanup()
+    await signedIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(shell().className).toBe('app-shell')
+    expect(localStorage.getItem('voicebuddy.sidebar-collapsed')).toBe('no')
+  })
+
+  it('works expanded and collapsible when the browser has no storage', async () => {
+    const read = Storage.prototype.getItem
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {
+      if (this === localStorage) throw new Error('blocked')
+      return read.call(this, key)
+    })
+    const write = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (this === localStorage) throw new Error('blocked')
+      write.call(this, key, value)
+    })
+    await signedIn()
+    expect(shell().className).toBe('app-shell')
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(shell().classList.contains('collapsed')).toBe(true)
+    vi.restoreAllMocks()
+  })
+
+  it('announces at Voice model whether a conversation could start, and nothing while that is unknown', async () => {
+    let answer!: (value: Response) => void
+    const fetched = fetch
+    vi.stubGlobal('fetch', (path: string, init: RequestInit) => path === '/api/settings'
+      ? new Promise<Response>((resolve) => { answer = resolve }) : fetched(path, init))
+    sessionStorage.setItem('voicebuddy.token', 'signed-token')
+    render(<App />)
+    expect(link('Voice model').getAttribute('title')).toBe('Voice model')
+    expect(screen.getByRole('link', { name: 'Voice model' })).toBeTruthy()
+    expect(document.querySelector('.nav-state')).toBeNull()
+    const ready = { ...view, providers: [{ ...view.providers[0]!, key: { set: true, last4: 'wxyz' } }, view.providers[1]] }
+    await act(async () => answer(new Response(JSON.stringify(ready))))
+    expect(screen.getByRole('link', { name: /^Voice model ?\(ready\)$/ })).toBeTruthy()
+    expect(document.querySelector('.nav-state')!.className).toBe('nav-state ready')
+  })
+})
+
+describe('messages', () => {
+  const status = () => screen.getByRole('status')
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  it('reports each save beside the form, not above it', async () => {
+    routes['PUT /api/settings'] = () => [200, view]
+    await signedIn()
+    save()
+    await waitFor(() => expect(status().textContent).toBe('Saved. It applies to the next conversation.'))
+    expect(status().closest('.page-message')).toBeTruthy()
+    expect(document.querySelector('.stack .notice')).toBeNull()
+    save()
+    expect(status().textContent).toBe('')
+    await waitFor(() => expect(status().textContent).toBe('Saved. It applies to the next conversation.'))
+    await open('Conversation')
+    expect(status().textContent).toBe('')
+  })
+
+  it('reports that somebody else saved first and shows their values', async () => {
+    await signedIn()
+    routes['PUT /api/settings'] = () => [409, { message: 'Somebody else changed the settings.' }]
+    routes['GET /api/settings'] = () => [200, { ...view, settings: { ...view.settings, version: 4, enabled: false } }]
+    save()
+    expect((await screen.findByRole('alert')).textContent).toBe('Somebody else changed the settings.')
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Voice control is on').checked).toBe(false))
+    expect(screen.getByRole('alert').closest('.page-message')).toBeTruthy()
+  })
+
+  it('reports a key that the provider rejects', async () => {
+    routes['GET /api/settings'] = () => [200, { ...view, providers: [{ ...view.providers[0], key: { set: true, last4: 'wxyz' } }, view.providers[1]] }]
+    routes['POST /api/settings/test'] = () => [200, { ok: false, message: 'OpenAI does not accept the API key.' }]
+    await signedIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Test API key' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('OpenAI does not accept the API key.')
+  })
+
+  it('keeps the error of a field at the field and connects them', async () => {
+    routes['PUT /api/settings'] = () => [400, { message: 'Invalid', fieldErrors: { mode: 'Choose a mode' } }]
+    await signedIn()
+    save()
+    const error = await screen.findByText('Choose a mode')
+    expect(error.closest('.field')).toBeTruthy()
+    expect(screen.getByLabelText('Mode').getAttribute('aria-describedby')).toBe(error.id)
+    expect(screen.getByRole('alert').textContent).toBe('Invalid')
+  })
+
+  it('offers to load again when the settings cannot be loaded', async () => {
+    routes['GET /api/settings'] = () => [503, { message: 'voiceBuddy is not available.' }]
+    sessionStorage.setItem('voicebuddy.token', 'signed-token')
+    render(<App />)
+    expect((await screen.findByRole('alert')).textContent).toContain('voiceBuddy is not available.')
+    expect(screen.queryByText('Loading…')).toBeNull()
+    expect(await violations()).toEqual([])
+    routes['GET /api/settings'] = () => [200, view]
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByText('OpenAI API key')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('moves to the upper edge only while it would cover Save', async () => {
+    routes['PUT /api/settings'] = () => [200, view]
+    await signedIn()
+    // jsdom lays nothing out: place Save at the lower end of the window, and the message across it.
+    let top = window.innerHeight - 50
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.matches('button[type="submit"]')) return new DOMRect(20, top, 80, 46)
+      return new DOMRect(0, 0, 300, 60)
+    })
+    save()
+    await screen.findByText('Saved. It applies to the next conversation.')
+    const box = document.querySelector('.page-message')!
+    expect(box.classList.contains('at-top')).toBe(true)
+    top = 200
+    act(() => { window.dispatchEvent(new Event('scroll')) })
+    expect(box.classList.contains('at-top')).toBe(false)
+    vi.restoreAllMocks()
   })
 })
