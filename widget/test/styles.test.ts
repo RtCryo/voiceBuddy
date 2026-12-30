@@ -17,3 +17,12 @@ describe('placement of the button', () => {
     expect(styles).toMatch(/\.status \{ max-width: min\([^;]*var\(--homebuddy-voice-right, 16px\) - env\(safe-area-inset-right\)\)/)
   })
 })
+
+describe('buttons of the dialogs', () => {
+  // `.actions button` sets a transparent border, so a variant has to be at least as specific to show its own.
+  it('gives the bordered variants a selector that outranks the rule of the row', () => {
+    for (const variant of ['secondary', 'danger']) {
+      expect(styles).toMatch(new RegExp(`\\.actions \\.${variant} \\{[^}]*border-color:`))
+    }
+  })
+})
