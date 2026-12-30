@@ -2,7 +2,7 @@
 
 ## Context
 
-The flow, cookies, and lifetimes are in the root [design](../../../../openspec/changes/add-single-sign-on/design.md); the endpoints and answers are in authBuddy's [design](../../../../authBuddy/openspec/changes/add-sign-in-service/design.md).
+The flow, cookies, and lifetimes are in the root [design](../../../../../openspec/changes/add-single-sign-on/design.md); the endpoints and answers are in authBuddy's [design](../../../../../authBuddy/openspec/changes/archive/2026-12-30-add-sign-in-service/design.md).
 
 `web/src/api.ts` keeps the token in `sessionStorage` and reads the email from it. The page has no router; its sections are hashes such as `#/conversation`. The server forwards `login` and `register` itself, without `Origin` or cookies, and serves only files that exist, so `/auth/callback` would be 404.
 
