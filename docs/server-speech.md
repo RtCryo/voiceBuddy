@@ -2,10 +2,19 @@
 
 In the mode Claude, homeBuddy hears and speaks itself. The container `voicebuddy-speech` (folder
 [speech/](../speech)) recognizes speech with Parakeet TDT 0.6b v3 through sherpa-onnx and speaks with Pokka
-Mini 1.1. It has no internet, no volume, and no published port; only `voicebuddy-app` reaches it.
+Mini 1.1. It needs no internet and has no volume and no published port; of the other services only
+`voicebuddy-app` calls it. Its only network, `voicebuddy-backend`, is internal. It shares it with the relay
+`voicebuddy-egress`, through which it could reach the two provider hosts of the relay, and no other address outside.
 
 It keeps sound and text in memory, only while a conversation needs them, and logs nothing but the kind of a
-task, its outcome, and its duration.
+task, its outcome or the type of an unexpected error, and its duration. So that the memory does not reach a disk,
+it and `voicebuddy-app` write no core dumps and ask for no swap (`ulimits` and `memswap_limit` in the
+[Compose file](../docker-compose.yml)).
+
+Docker can keep a container out of swap only if the kernel of its host supports that. Where `docker info` warns
+`No swap limit support`, as on the present homeBuddy computer with Rancher Desktop, `memswap_limit` has no
+effect, and a computer short of memory may swap sound and words to its disk. Only turning swap off on the host,
+in WSL with `swap=0` in `.wslconfig`, prevents that there.
 
 ## What it needs
 

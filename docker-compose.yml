@@ -33,6 +33,12 @@ services:
       - /tmp
     # Room for the server and up to three Claude Code processes, one per conversation with Claude.
     mem_limit: 768m
+    # It holds sound and words: no swap for them where the kernel can limit it (docs/server-speech.md), and a
+    # crash writes none of its memory to a disk.
+    memswap_limit: 768m
+    # Not 0: a kernel that pipes core dumps to a program, as WSL does, writes them all the same then.
+    ulimits:
+      core: 1
     pids_limit: 256
     environment:
       VOICEBUDDY_SECRETS_KEY: ${VOICEBUDDY_SECRETS_KEY:?Set VOICEBUDDY_SECRETS_KEY in .env}
@@ -65,20 +71,21 @@ services:
       calendarbuddy-voice: {}
       voicebuddy-backend: {}
 
-  # Hears and speaks for Claude, without internet (openspec: server-speech). It holds sound and words in
-  # memory only, so it has nothing to write to. See docs/server-speech.md.
+  # Hears and speaks for Claude and needs no internet for it (openspec: server-speech). It holds sound and
+  # words in memory only, so it has nothing to write to. See docs/server-speech.md.
   voicebuddy-speech:
     <<: *hardening
     image: ghcr.io/rtcryo/voicebuddy-speech:${VOICEBUDDY_VERSION:?Set VOICEBUDDY_VERSION to a released version (see .env.example)}
     container_name: voicebuddy-speech
     user: "1000:1000"
     mem_limit: 1536m
+    memswap_limit: 1536m
     # Half of the computer's twelve threads, so that it stays usable.
     cpus: 6
     pids_limit: 128
-    # A crash must not write the memory to a disk.
+    # A crash must not write the memory to a disk; the service also forbids it itself. Not 0, see above.
     ulimits:
-      core: 0
+      core: 1
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
       interval: 30s
