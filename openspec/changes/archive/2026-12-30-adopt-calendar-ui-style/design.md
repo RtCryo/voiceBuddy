@@ -2,7 +2,7 @@
 
 ## Context
 
-See [proposal.md](proposal.md) and the root [design](../../../../openspec/changes/adopt-calendar-ui-style/design.md). The pages have four sections, addressed by the hash (`#/`, `#/conversation`, `#/products`, `#/costs`), one `AppShell`, and 121 lines of CSS. `web/DESIGN_SYSTEM.md` still describes the two former views, Settings and Usage.
+See [proposal.md](proposal.md) and the root [design](../../../../../openspec/changes/adopt-calendar-ui-style/design.md). The pages have four sections, addressed by the hash (`#/`, `#/conversation`, `#/products`, `#/costs`), one `AppShell`, and 121 lines of CSS. `web/DESIGN_SYSTEM.md` still describes the two former views, Settings and Usage.
 
 ## Goals / Non-Goals
 
@@ -22,7 +22,7 @@ The present dot at the right end of the link would vanish with the text. It move
 
 ### 3. Messages lie above the content
 
-Notices are inserted above the form today and push it down while the user aims at the next button. A success message appears in a fixed place at the lower edge, takes no height, and stays until the next action. An error that concerns the whole page appears in the same place with `role="alert"`; errors of a field stay at the field. The place leaves the Save button and the focused field uncovered at 360 px.
+Notices are inserted above the form today and push it down while the user aims at the next button. A success message appears in a fixed place at the lower edge, takes no height, and stays until the next action. An error that concerns the whole page appears in the same place with `role="alert"`; errors of a field stay at the field. The place leaves the Save button and the focused field uncovered at 360 px. A fixed place alone cannot guarantee that, because a Save button can be scrolled to the lower edge. While the message would cover a Save button or the focused element there, it therefore lies at the upper edge, below the strip while that is in view. A high message adds room at the end of the page until the section changes, so that everything can be scrolled clear of it.
 
 *Alternative:* a reserved empty line above every form. Rejected, because longer provider messages need several lines.
 
