@@ -127,7 +127,7 @@ describe('sound of the user', () => {
     const url = `${app.base}/audio?piece=1`
     expect((await app.post(url, sound(), { as: null })).status).toBe(401)
     expect((await app.post(url, sound(), { as: await token('account-2') })).status).toBe(404)
-    expect((await app.post(url, sound(16_002))).status).toBe(413)
+    expect((await app.post(url, sound(8_002))).status).toBe(413)
     expect((await app.post(url, sound(3))).status).toBe(400)
     expect((await app.post(url, { text: 'x' })).status).toBe(400)
     for (const piece of ['0', '-1', '1.5', 'x', '']) expect((await app.post(`${app.base}/audio?piece=${piece}`, sound())).status).toBe(400)
@@ -140,8 +140,8 @@ describe('sound of the user', () => {
   it('is limited to a rate that a microphone never reaches', async () => {
     const app = await conversation()
     let piece = 0
-    const send = async () => (await app.post(`${app.base}/audio?piece=${++piece}`, sound(16_000))).status
-    for (let count = 0; count < 40; count++) expect(await send()).toBe(200)
+    const send = async () => (await app.post(`${app.base}/audio?piece=${++piece}`, sound(8_000))).status
+    for (let count = 0; count < 80; count++) expect(await send()).toBe(200)
     expect(await send()).toBe(429)
     app.pass(500)
     expect(await send()).toBe(200)

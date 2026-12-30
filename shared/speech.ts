@@ -17,10 +17,10 @@ export const knowsLanguage = (language: string) => Object.hasOwn(SPEECH_VOICES, 
 /** The user's sound: 16-bit mono at this rate. */
 export const HEARING_RATE = 16_000
 /**
- * The largest piece of sound in one request, half a second. A product's nginx keeps a body of up to 16 KiB
- * in memory and writes a larger one to a temporary file, where sound must never be.
+ * The largest piece of sound in one request, a quarter of a second. A product's nginx keeps a body of up to
+ * 8 KiB in memory and writes a larger one to a temporary file, where sound must never be.
  */
-export const MAX_PIECE_BYTES = 16_000
+export const MAX_PIECE_BYTES = 8_000
 
 /** The assistant's sound: 16-bit mono at this rate. */
 export const SPEAKING_RATE = 24_000

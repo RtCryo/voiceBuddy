@@ -30,7 +30,7 @@ Parakeet needs about 870 MiB and Pokka about 210 MiB. The service recognizes and
 
 ### 3. Sound travels as short requests
 
-The widget keeps one recording open in an `AudioWorklet`, converts to 16 kHz, and sends a numbered piece of about 150 ms with each `POST …/audio`. The answer carries the text recognized since the last piece, the number of the last piece that was examined, and whether a phrase is open (decision 4). One request is open at a time; what gathers meanwhile goes into the next one.
+The widget keeps one recording open in an `AudioWorklet`, converts to 16 kHz, and sends a numbered piece of about 150 ms with each `POST …/audio`. The answer carries the text recognized since the last piece, the number of the last piece that was examined, and whether a phrase is open (decision 4). One request is open at a time; what gathers meanwhile goes into the next one. A piece holds at most 8,000 bytes, because a product's nginx keeps a body in memory only up to 8 KiB; the widget's blocks of 40 ms make that 7,680 bytes, or 0.24 s of sound. After a delay the widget therefore catches up with several such pieces in a row, and a network that needs more than 0.24 s for a request and its answer cannot keep up.
 
 This is 32 kB and about seven requests per second. The products' proxies pass them on unchanged, and the limit at the edge is 100 requests per second for each address.
 

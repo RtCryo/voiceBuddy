@@ -54,7 +54,7 @@ describe('recording', () => {
     expect(sent).toEqual(upTo(sent.length))
     expect(sent.length).toBeGreaterThanOrEqual(50)
     // A product's proxy would write a larger body to its disk.
-    expect(Math.max(...ear.pieces.map(({ sound }) => sound.length))).toBeLessThanOrEqual(16_000)
+    expect(Math.max(...ear.pieces.map(({ sound }) => sound.length))).toBeLessThanOrEqual(8_000)
   })
 
   it('has one request open at a time', async () => {
@@ -64,7 +64,7 @@ describe('recording', () => {
     const answer = ear.hear.getMockImplementation()!
     ear.hear.mockImplementation(async (...args) => {
       most = Math.max(most, ++running)
-      await new Promise((resolve) => { setTimeout(resolve, 700) })
+      await new Promise((resolve) => { setTimeout(resolve, 200) })
       running--
       return answer(...args)
     })
@@ -73,7 +73,7 @@ describe('recording', () => {
     expect(most).toBe(1)
     const sent = blocks(ear.pieces)
     expect(sent).toEqual(upTo(sent.length))
-    expect(sent.length).toBeGreaterThan(70)
+    expect(sent.length).toBeGreaterThan(100)
   })
 
   it('sends a lost piece again with its number, and ends after five seconds without the network', async () => {
