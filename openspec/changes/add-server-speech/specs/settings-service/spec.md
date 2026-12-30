@@ -1,0 +1,107 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: The voice of Claude's answers is chosen on the page
+For the composed mode, the page SHALL offer the Pokka voices of `server-speech` and their temperature, and no other choice about recognition or speech. For each language of the service exactly one voice SHALL be selected: `en-us-f` for English, `ru-f` for Russian, `uk` for Ukrainian, `de` for German, and `fr` for French until a user chooses another. The page SHALL show the choice for the fixed language, or for the browser's language when the language is automatic. The temperature SHALL range from 0 to 1.5 in steps of 0.1, with 0.3 as the default; the page SHALL explain that a low value sounds even and a high one livelier, but with more slips. One temperature SHALL apply to all voices. Both SHALL apply to every device from the next conversation. The page SHALL play a sample with the shown voice and temperature, with a text that voiceBuddy sets and that contains no personal data. The server SHALL reject values that are not offered and name the field. A save without these fields SHALL keep the stored values.
+
+#### Scenario: Choose a voice
+- **WHEN** a user selects `ru` for Russian and saves
+- **THEN** the next conversation in Russian is spoken with it on every device, and the voices of other languages stay
+
+#### Scenario: Nothing chosen
+- **WHEN** nobody has chosen a voice
+- **THEN** a conversation in Russian is spoken with `ru-f` at the temperature 0.3
+
+#### Scenario: Listen before saving
+- **WHEN** a user selects a voice, moves the slider, and plays the sample
+- **THEN** it is spoken with the shown voice and temperature, and nothing is saved
+
+#### Scenario: Language with one voice
+- **WHEN** the language is German
+- **THEN** the page names the voice `de` without a list to choose from, and the temperature and the sample can be used
+
+#### Scenario: Invalid value
+- **WHEN** a request contains a voice that is not offered for its language, or a temperature that is no number, below 0, or above 1.5
+- **THEN** it is rejected with an error for this field, and nothing is saved
+
+#### Scenario: Speech service not available
+- **WHEN** the speech service does not answer
+- **THEN** the page says so, the sample is not played, and all settings can be saved
+
+#### Scenario: OpenAI selected
+- **WHEN** the all-in-one mode is selected
+- **THEN** the page shows OpenAI's voices as before and no temperature
+
+### Requirement: The page explains what a mode needs
+For the selected provider the page SHALL say what it signs in with and how to get it. For Claude it SHALL say that the subscription is for the owner's personal use. For the composed mode it SHALL also say that homeBuddy itself recognizes the speech and speaks the answers, that audio does not leave the home network, which languages it knows, and that an automatic language means the browser's language.
+
+#### Scenario: Claude selected
+- **WHEN** a user selects the composed mode with Claude in the settings
+- **THEN** the page names `claude setup-token` as the source of the token and shows the notes on speech before the settings are saved
+
+#### Scenario: Keys of several providers
+- **WHEN** a user changes from the all-in-one to the composed mode, saves a Claude token, and changes back
+- **THEN** both keys are still stored, and each conversation uses the key of the provider of the mode selected at its start
+
+## MODIFIED Requirements
+
+### Requirement: Signed-in users manage all settings
+The web service SHALL let any signed-in homeBuddy account read and change: voice control on or off, mode, model and voice of the all-in-one mode, assistant and model of the composed mode, Pokka voice per language and their temperature, language, silence timeout (default 30 seconds), maximum duration (default 10 minutes), daily limit (default 1.00 USD), limit time zone (default `Europe/Berlin`), prices per model, and which registered products may be used. It SHALL sign in through `/api/auth/`, forwarded to authBuddy with the client address. `/api/settings` and `/api/usage` SHALL require the audience `voicebuddy`.
+
+#### Scenario: Without a sign-in
+- **WHEN** a client without a valid token calls any settings or usage API
+- **THEN** it receives 401 and no data
+
+#### Scenario: Invalid value
+- **WHEN** a negative limit or unknown time zone is saved
+- **THEN** the response names the field and nothing changes
+
+#### Scenario: Lost update
+- **WHEN** two users save settings from the same earlier version
+- **THEN** the second save receives 409
+
+#### Scenario: Invalid browser voices
+- **WHEN** a page opened before the update sends voices of browsers or a recognition, valid or not
+- **THEN** they are ignored without an error, and the other settings are saved
+
+#### Scenario: Request without browser voices
+- **WHEN** settings are saved that were stored with voices of browsers and a recognition before the update
+- **THEN** these stay stored without effect, for a return to the previous release
+
+#### Scenario: Settings from before the modes
+- **WHEN** stored settings name a provider but no mode
+- **THEN** OpenAI is read as the all-in-one mode and Claude as the composed mode, with the stored model, and keys and prices stay
+
+#### Scenario: Page from before the update
+- **WHEN** a page that was opened before the update saves settings without a mode
+- **THEN** the response asks to reload the page and nothing changes
+
+#### Scenario: Language that the recognition lacks
+- **WHEN** the composed mode is saved with a fixed language other than English, Russian, Ukrainian, German, and French
+- **THEN** the response names the language field and nothing changes
+
+#### Scenario: Return to the previous release
+- **WHEN** the previous release reads settings saved by this one
+- **THEN** it uses the provider, model, and voice of the mode that was active, and the recognition and browser voices that were stored before the update
+
+### Requirement: The page offers the two modes
+The page SHALL let the user choose between "OpenAI" and "Claude". It SHALL show only the settings of the chosen mode: model and voice for the first; Claude's model, the voice, and the temperature for the second. It SHALL keep the choices of the other mode, also when they were changed before saving. The key and its test SHALL stand below the model and be those of the provider selected there, also before the selection is saved; saving the key SHALL NOT discard unsaved choices. The prices SHALL be those of the saved mode.
+
+#### Scenario: Change the mode
+- **WHEN** a user selects "Claude"
+- **THEN** the page shows its model, voice, and temperature with their last saved choices in place of OpenAI's model and voice, and nothing is saved yet
+
+#### Scenario: Key missing for the mode
+- **WHEN** a user selects a mode whose provider has no stored key
+- **THEN** the field for its key or token appears below the model, and it can be saved and tested before the mode is saved
+
+## REMOVED Requirements
+
+### Requirement: The page explains what a provider needs
+**Reason**: There is no recognition to choose, so the notes on the browser and TinyASR are gone.
+**Migration**: "The page explains what a mode needs" keeps the rest.
+
+### Requirement: The browser's voices are chosen on the page
+**Reason**: Claude's answers are spoken only by the speech service.
+**Migration**: The Pokka voice per language replaces the voices of the browsers. Stored browser voices stay in the settings without effect, so that the previous release finds them after a rollback.
