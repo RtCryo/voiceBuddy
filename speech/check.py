@@ -59,7 +59,7 @@ def to_16k(samples: np.ndarray) -> np.ndarray:
 
 def at_speech_level(samples: np.ndarray) -> tuple[np.ndarray, float]:
     """
-    Brings the sound to one level and returns the level it had. The voices differ by a factor of three, and
+    Brings the sound to one level and returns the level it had. The voices differ several times in level, and
     "quiet" must mean the same microphone for all of them, not a share of what a voice happens to produce.
     """
     frames = samples[: len(samples) // FRAME * FRAME].reshape(-1, FRAME)
