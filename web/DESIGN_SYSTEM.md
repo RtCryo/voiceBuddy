@@ -1,6 +1,6 @@
 # voiceBuddy UI design system
 
-This is voiceBuddy's part of the design system of its settings pages. The shared part, which is [part 1 of calendarBuddy's reference](https://github.com/RtCryo/calendarBuddy/blob/main/ui/DESIGN_SYSTEM.md#part-1-shared-foundations), defines everything that all homeBuddy products have in common: tokens, typography, layout and breakpoints, focus and motion, icons, buttons, icon buttons, fields, the shell, page headings, the authentication layout, notices, badges, surfaces, and the empty, loading, and error states. It applies here unless this document says otherwise and is not repeated. Data tables follow [finanzBuddy's reference](https://github.com/RtCryo/finanzBuddy/blob/main/ui/DESIGN_SYSTEM.md#data-tables). The contract is the root capability [`homebuddy-ui-family`](../../openspec/specs/homebuddy-ui-family/spec.md); behavior is in the [`settings-service` capability](../openspec/specs/settings-service/spec.md). Values are those of `src/index.css`.
+This is voiceBuddy's part of the design system of its settings pages. The shared part, which is [part 1 of calendarBuddy's reference](https://github.com/RtCryo/calendarBuddy/blob/main/ui/DESIGN_SYSTEM.md#part-1-shared-foundations), defines everything that all homeBuddy products have in common: tokens, typography, layout and breakpoints, focus and motion, icons, buttons, icon buttons, fields, the shell, page headings, notices, badges, surfaces, and the empty, loading, and error states. It applies here unless this document says otherwise and is not repeated. Its authentication layout does not: people sign in at authBuddy, whose pages are not part of voiceBuddy. Data tables follow [finanzBuddy's reference](https://github.com/RtCryo/finanzBuddy/blob/main/ui/DESIGN_SYSTEM.md#data-tables). The contract is the root capability [`homebuddy-ui-family`](../../openspec/specs/homebuddy-ui-family/spec.md); behavior is in the [`settings-service` capability](../openspec/specs/settings-service/spec.md). Values are those of `src/index.css`.
 
 The embedded voice button is not covered here: it takes the palette of the product that shows it.
 
@@ -13,7 +13,7 @@ Tokens that the shared part marks as shared are copied unchanged. These are voic
 | `--color-primary` | `#8a3a7b` | Primary action, accent text, checked controls, slider: 7.07:1 on white, 6.60:1 on page, 6.19:1 on soft; white text on it 7.07:1 |
 | `--color-primary-dark` | `#6f2d63` | Hover of a primary action, icons of icon buttons, active navigation: 9.41:1 on white, 8.79:1 on page, 8.24:1 on soft; white text on it 9.41:1 |
 | `--color-focus` | `#8a3a7b` | Focus outline: 7.07:1 on white, 6.60:1 on page |
-| `--color-primary-soft-surface` | `#f7edf5` | Active navigation, hover, story side of the sign-in page |
+| `--color-primary-soft-surface` | `#f7edf5` | Active navigation, hover |
 | `--color-primary-soft-border` | `#dfc3d9` | Decorative only |
 | `--color-page` | `#faf6f9` | Page background and `theme-color` |
 
@@ -28,7 +28,7 @@ Shared colors on these two surfaces:
 | `--color-success` (readiness) | 6.43:1 | 6.03:1 |
 | `--color-danger` (readiness) | 6.40:1 | 6.00:1 |
 
-The one token that the shared reference does not have, `--color-table-header-surface` (`#f8fafc`), is finanzBuddy's: muted text on it 5.51:1. The brand mark is a microphone glyph, white on primary. The circle on the story side is `#eedbea`, decoration without text on it.
+The one token that the shared reference does not have, `--color-table-header-surface` (`#f8fafc`), is finanzBuddy's: muted text on it 5.51:1. The brand mark is a microphone glyph, white on primary.
 
 ## Components
 
@@ -37,12 +37,17 @@ The one token that the shared reference does not have, `--color-table-header-sur
 | `AppShell` | The shared shell with four destinations in the hash: Voice model (`#/`), Conversation (`#/conversation`), Products (`#/products`), Costs (`#/costs`; the former `#/usage` leads there). Collapsed state in `voicebuddy.sidebar-collapsed` |
 | `IconButton`, `Icons` | The shared icon button and icons |
 | `SignOutButton` | Sign-out at the foot of the sidebar and at the end of the strip |
+| `SessionGate`, `SessionScreen`, `SignInCallback` | [Signing in](#signing-in) |
 | `ErrorNotice` | The shared error notice with "Retry", when the settings cannot be loaded |
 | `PageMessage` | [Messages](#messages) |
 
 The brand is reduced to its mark in the strip, because four destinations leave no room for the name. The stepping control is not used: nothing is paged.
 
 ## voiceBuddy patterns
+
+### Signing in
+
+voiceBuddy has no form for it. While there is no token, one card stands in the middle of the page with an `h1`, a sentence where it helps, and at most the button "Try again": "Signing you in…" (announced as a status), "Sign-in is temporarily unavailable" while authBuddy cannot be reached, and "Signing in did not work" (both alerts). Nothing of the settings is shown with it. A page that the browser restores for its back button shows this card until the sign-in is confirmed, and keeps its input.
 
 ### Settings panel
 
@@ -70,6 +75,8 @@ The success or error of an action on the whole page is a shared notice that lies
 - While it would there cover the focused element or a Save button, it lies at the upper edge instead, on a narrow screen below the strip while that is in view. It follows scrolling, resizing, and the focus.
 - A text of many lines is shown whole; one higher than 40 % of the window scrolls inside.
 - The page gets room at its end for a high message, which stays until the section changes.
+
+A sign-out that fails is such a notice with the button "Try again". It stays beside later messages, also in another section, until signing out is tried again.
 
 Errors of a single field stand at the field.
 

@@ -4,6 +4,7 @@ import { api, RequestError } from './api.ts'
 import { AppShell, type Page } from './AppShell.tsx'
 import { ErrorNotice } from './ErrorNotice.tsx'
 import { PageMessage } from './PageMessage.tsx'
+import { signOut, useSession } from './session.ts'
 import { SpeechFields } from './SpeechFields.tsx'
 
 const LANGUAGES = [['auto', 'Automatic'], ['en', 'English'], ['de', 'German'], ['fr', 'French'], ['ru', 'Russian'], ['uk', 'Ukrainian']]
@@ -21,7 +22,8 @@ const currentPage = (): Page => {
   return name in PAGES ? name as Page : 'model'
 }
 
-export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
+export function SettingsPage() {
+  const signingOutFailed = useSession().signOut === 'failed'
   const [page, setPage] = useState(currentPage)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -42,10 +44,9 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const fail = useCallback((failure: unknown) => {
-    if (failure instanceof RequestError && failure.status === 401) return onSignOut()
     setFieldErrors(failure instanceof RequestError ? failure.fieldErrors : {})
     setError(failure instanceof Error ? failure.message : 'Something went wrong. Try again.')
-  }, [onSignOut])
+  }, [])
 
   const load = useCallback(async () => {
     setLoadError('')
@@ -56,10 +57,9 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
       setView(settings)
       setUsage(costs)
     } catch (failure) {
-      if (failure instanceof RequestError && failure.status === 401) return onSignOut()
       setLoadError(failure instanceof Error ? failure.message : 'Something went wrong. Try again.')
     }
-  }, [onSignOut])
+  }, [])
 
   // Conversations add to the usage while the page is open, so each view loads afresh.
   useEffect(() => { void load() }, [load, page])
@@ -97,7 +97,7 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
   const form = view && { key: view.settings.version, view, run, fieldErrors }
 
   return (
-    <AppShell page={page} ready={ready} onSignOut={onSignOut}>
+    <AppShell page={page} ready={ready}>
       <div className="page-heading"><h1>{PAGES[page]}</h1></div>
       {!view || !usage || !form ? (
         loadError ? <ErrorNotice message={loadError} onRetry={() => void load()} /> : <p className="hint" role="status">Loading…</p>
@@ -121,7 +121,8 @@ export function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
         </div>
       )}
       {/* Without data the failure stands in its place; above shown data it is a message like any other. */}
-      <PageMessage section={page} notice={notice} error={error || (view && usage ? loadError : '')} />
+      <PageMessage section={page} notice={notice} error={error || (view && usage ? loadError : '')}
+        failure={signingOutFailed ? { message: 'You are still signed in. Signing out did not succeed.', onRetry: () => void signOut() } : undefined} />
     </AppShell>
   )
 }

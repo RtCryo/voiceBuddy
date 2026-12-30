@@ -5,7 +5,7 @@ about a product comes from the product's MCP endpoint and from what the embeddin
 
 ```text
 browser ── product UI /voice/ ──► voicebuddy-app ──MCP──► product API /mcp
-   │                                    │  └── /api/auth/ ──► authBuddy
+   │                                    │  └── /api/auth/{token,refresh,logout} ──► authBuddy
    │                                    ├──► voicebuddy-egress ──► api.openai.com (opens the session)
    │                                    └── claude -p ──► voicebuddy-egress ──► api.anthropic.com (text turns)
    └────────────── audio and events (WebRTC) ──────────────► OpenAI
@@ -36,6 +36,31 @@ In the widget, [dialogue.ts](../widget/src/speech/dialogue.ts) decides what beco
 answer. It hears through a [`Recognizer`](../widget/src/speech/recognizer.ts) and speaks through
 [speaker.ts](../widget/src/speech/speaker.ts). The microphone hears the loudspeaker too, so the dialogue compares
 what was recognized with the sentences that are being heard ([text.ts](../widget/src/speech/text.ts)).
+
+## Signing in
+
+The settings web service is the client `voicebuddy` of the root capability `homebuddy-single-sign-on`. It has no
+password form.
+
+```text
+page without a token ── POST /api/auth/refresh ── 200 ──► token in memory
+                                               └─ 401 ──► auth.<base>/api/auth/authorize
+/auth/callback#code&state ── POST /api/auth/token ──► token in memory and the renewal cookie of this host
+```
+
+[session.ts](../web/src/session.ts) alone holds the token and calls `/api/auth/`. It renews the 15-minute token
+when less than a minute is left, when the page becomes visible, and once after an API answered 401. Nothing but
+the state, verifier, and return section of a sign-in on its way, and the state and section of the last one, is
+kept in `sessionStorage`.
+
+`voicebuddy-app` forwards `POST /api/auth/token`, `refresh`, and `logout` to authBuddy with the body, the
+`Origin`, the client address that Traefik set (with its own connection added), and of the cookies only
+`__Secure-homebuddy-renewal`; it returns status, body, and cookies, and answers 503 when authBuddy does not.
+Everything else under `/api/auth/` is 404. Nothing of this is logged or traced. `/auth/callback` serves the
+settings page.
+
+The widget is not part of this: it asks the product for the token before each request, so a conversation goes
+on with a renewed one, and voiceBuddy keeps none.
 
 ## Code
 

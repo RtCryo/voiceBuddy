@@ -1,20 +1,4 @@
-const TOKEN_KEY = 'voicebuddy.token'
-
-export const token = {
-  get: () => sessionStorage.getItem(TOKEN_KEY),
-  set: (value: string) => sessionStorage.setItem(TOKEN_KEY, value),
-  clear: () => sessionStorage.removeItem(TOKEN_KEY),
-  /** For display only; the server verifies the token. */
-  email: (): string => {
-    try {
-      const payload = sessionStorage.getItem(TOKEN_KEY)!.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')
-      const bytes = Uint8Array.from(atob(payload), (char) => char.charCodeAt(0))
-      return String((JSON.parse(new TextDecoder().decode(bytes)) as { email?: unknown }).email ?? '')
-    } catch {
-      return ''
-    }
-  },
-}
+import { renewAfterRefusal, tokenFor } from './session.ts'
 
 export class RequestError extends Error {
   readonly status: number
@@ -27,11 +11,20 @@ export class RequestError extends Error {
 }
 
 async function request(method: string, path: string, body?: unknown, signal?: AbortSignal) {
-  const headers: Record<string, string> = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const bearer = token.get()
-  if (bearer) headers.Authorization = `Bearer ${bearer}`
-  const response = await fetch(path, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) })
+  const content = body === undefined ? undefined : JSON.stringify(body)
+  const send = async (token: string) => {
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
+    if (content !== undefined) headers['Content-Type'] = 'application/json'
+    return fetch(path, { method, headers, signal, body: content })
+  }
+  const token = await tokenFor()
+  let response = await send(token)
+  if (response.status === 401) {
+    // Once: the server checks the token before it stores anything, so nothing happens twice.
+    await renewAfterRefusal(token)
+    response = await send(await tokenFor())
+    if (response.status === 401) throw new RequestError(401, 'voiceBuddy did not accept your sign-in. Try again later.')
+  }
   if (response.ok) return response
   const json = await response.json().catch(() => ({}))
   throw new RequestError(response.status, json.message ?? 'Something went wrong. Try again.', json.fieldErrors)

@@ -1,8 +1,8 @@
 import { type ReactNode, useState } from 'react'
-import { token } from './api.ts'
 import { Brand } from './Brand.tsx'
 import { IconButton } from './IconButton.tsx'
 import { ConversationIcon, CostsIcon, MicIcon, ProductsIcon, SidebarIcon } from './Icons.tsx'
+import { useSession } from './session.ts'
 import { SignOutButton } from './SignOutButton.tsx'
 
 export type Page = 'model' | 'conversation' | 'products' | 'costs'
@@ -28,12 +28,11 @@ type Props = {
   page: Page
   /** Whether a conversation could start now; unknown while the settings load. */
   ready?: boolean
-  onSignOut: () => void
   children: ReactNode
 }
 
-export function AppShell({ page, ready, onSignOut, children }: Props) {
-  const email = token.email()
+export function AppShell({ page, ready, children }: Props) {
+  const { email } = useSession()
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const toggle = () => { storeCollapsed(!collapsed); setCollapsed(!collapsed) }
   return <div className={`app-shell${collapsed ? ' collapsed' : ''}`}>
@@ -58,7 +57,7 @@ export function AppShell({ page, ready, onSignOut, children }: Props) {
       </nav>
       <div className="sidebar-foot">
         {email && <span className="profile-email" title={email}>{email}</span>}
-        <SignOutButton onSignOut={onSignOut} />
+        <SignOutButton />
         <IconButton label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} icon={<SidebarIcon />} className="quiet collapse-toggle" onClick={toggle} />
       </div>
     </aside>

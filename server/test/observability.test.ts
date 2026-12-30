@@ -1,5 +1,3 @@
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { Writable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { createMetrics } from '../src/metrics.ts'
@@ -53,24 +51,5 @@ describe('metrics and logs', () => {
     for (const secret of ['Secret', 'sk-hidden', bearer, 'account-1']) expect(log).not.toContain(secret)
     expect((await app.app.inject({ url: '/metrics' })).statusCode).toBe(404)
     await calendar.close()
-  })
-})
-
-describe('sign-in forwarding', () => {
-  it('passes the client address on and offers only sign-in and registration', async () => {
-    let forwarded = ''
-    const auth = createServer((request, response) => {
-      forwarded = String(request.headers['x-forwarded-for'])
-      response.writeHead(request.url === '/auth/login' ? 401 : 404, { 'Content-Type': 'application/json' }).end('{}')
-    })
-    await new Promise<void>((resolve) => auth.listen(0, '127.0.0.1', resolve))
-    const app = await testApp({}, { authUrl: `http://127.0.0.1:${(auth.address() as AddressInfo).port}` })
-    const response = await app.app.inject({
-      method: 'POST', url: '/api/auth/login', payload: {}, headers: { 'x-forwarded-for': '192.168.1.20' },
-    })
-    expect(response.statusCode).toBe(401)
-    expect(forwarded).toMatch(/^192\.168\.1\.20, /)
-    expect((await app.request('POST', '/api/auth/users', {})).status).toBe(404)
-    auth.close()
   })
 })
