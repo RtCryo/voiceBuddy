@@ -44,6 +44,8 @@ services:
       AUTH_AUDIENCE: voicebuddy
       OPENAI_RELAY: voicebuddy-egress:8443
       CLAUDE_RELAY: voicebuddy-egress:8444
+      # Not in depends_on: without it conversations with OpenAI still work.
+      SPEECH_URL: http://voicebuddy-speech:8080
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://homebuddy-alloy:4318/v1/traces
     volumes:
       - voicebuddy-data:/data
@@ -61,6 +63,31 @@ services:
       voicebuddy-embed: {}
       voicebuddy-metrics: {}
       calendarbuddy-voice: {}
+      voicebuddy-backend: {}
+
+  # Hears and speaks for Claude, without internet (openspec: server-speech). It holds sound and words in
+  # memory only, so it has nothing to write to. See docs/server-speech.md.
+  voicebuddy-speech:
+    <<: *hardening
+    image: ghcr.io/rtcryo/voicebuddy-speech:${VOICEBUDDY_VERSION:?Set VOICEBUDDY_VERSION to a released version (see .env.example)}
+    container_name: voicebuddy-speech
+    user: "1000:1000"
+    mem_limit: 1536m
+    # Half of the computer's twelve threads, so that it stays usable.
+    cpus: 6
+    pids_limit: 128
+    # A crash must not write the memory to a disk.
+    ulimits:
+      core: 0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Loading the models takes up to half a minute.
+      start_period: 60s
+      start_interval: 5s
+    networks:
       voicebuddy-backend: {}
 
   voicebuddy-egress:

@@ -21,6 +21,23 @@
         "final"
       ],
       "semanticCommitType": "fix"
+    },
+    {
+      "description": "The engines of the speech service change what users run. Their hashes are updated together with the version.",
+      "matchFileNames": [
+        "speech/requirements.txt"
+      ],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "The pinned wheels of the speech service are built for this Python version; a newer one needs other files (docs/server-speech.md).",
+      "matchFileNames": [
+        "speech/Dockerfile"
+      ],
+      "matchPackageNames": [
+        "python"
+      ],
+      "allowedVersions": "/^3\\.13\\./"
     }
   ]
 }
