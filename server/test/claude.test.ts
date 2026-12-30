@@ -12,7 +12,7 @@ import { calendarTools, fakeProduct, fakeSpeech, testApp, token } from './suppor
 
 const command = [process.execPath, fileURLToPath(new URL('./fake-claude.mjs', import.meta.url))]
 const tool = (name: string): ToolDefinition => ({ name, description: name, parameters: { type: 'object' } })
-const tools = [tool('calendarbuddy__find_appointments'), tool('open_product')]
+const tools = [tool('calendarbuddy__find_appointments'), tool('calendarbuddy__create_appointment'), tool('open_product')]
 const say = (text: string): TurnInput => ({ type: 'text', text })
 const cleanups: (() => unknown)[] = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup() })
@@ -71,6 +71,15 @@ describe('Claude conversation', () => {
     expect(cut).toMatchObject({ text: 'Once. ', calls: [], usage: [{ textIn: 115 }] })
     const next = await turn(conversation, [{ type: 'note', text: 'Interrupted.' }, say('history')])
     expect(JSON.parse(next.text)).toEqual(['long', '[Screen event] Interrupted.', 'history'])
+  })
+
+  it('leaves a call of a name that was not offered to Claude Code, which has Claude try again', async () => {
+    const conversation = open()
+    const offered = [...tools, tool('cancel_actions')]
+    const first = await turn(conversation, [say('invented name')], { tools: offered })
+    expect(first.calls.map((call) => call.name)).toEqual(['cancel_actions'])
+    const second = await turn(conversation, [{ type: 'result', callId: first.calls[0]!.callId, output: {} }], { tools: offered })
+    expect(second.text).toContain('Results: {}')
   })
 
   it('offers exactly the loaded tools before the results are read', async () => {

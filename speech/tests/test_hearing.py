@@ -272,10 +272,30 @@ class HearingTest(unittest.TestCase):
         end = time.monotonic() + 5
         while not hearing.piece("a", 3, pause)["texts"] and time.monotonic() < end:
             time.sleep(0.005)
-        self.assertEqual(len(engine.sounds[-1]), 50 * FRAME)
+        # The second of speech, which began at once, and 0.32 s of the pause.
+        self.assertEqual(len(engine.sounds[-1]), 33 * FRAME)
         # The answer may have been lost on the way, so the same piece gets the same text.
         self.assertEqual(finals(hearing.piece("a", 3, pause)), ["Hallo"])
         self.assertEqual(finals(hearing.piece("a", 4, pause)), [])
+
+    def test_a_short_word_is_recognized_without_the_silence_around_it(self):
+        finder = PhraseFinder()
+        (phrase,) = finder.feed(tone(2, QUIET) + tone(0.4, 0.03) + tone(1.2, QUIET))
+        # 0.8 s before the word and 1 s after it belong to the phrase; the recognition gets 0.32 s of each.
+        self.assertEqual(len(phrase.frames), 20 + 10 + 25)
+        self.assertEqual(len(phrase.sound()), (8 + 10 + 8) * FRAME)
+
+    def test_a_phrase_without_words_is_told_if_enough_of_it_is_audible(self):
+        for seconds, told in ((0.16, []), (0.24, [""]), (1, [""])):
+            client = Client(Hearing(Engine("", "")))
+            client.send(tone(1, QUIET) + tone(seconds, 0.01) + tone(1.1, QUIET))
+            answer = client.until(lambda answer: not answer["open"])
+            self.assertEqual(finals(answer), told, seconds)
+
+    def test_punctuation_alone_is_no_word(self):
+        client = Client(Hearing(Engine(".")))
+        client.send(tone(1, QUIET) + tone(0.4, 0.01) + tone(1.1, QUIET))
+        self.assertEqual(finals(client.until(finals)), [""])
 
     def test_two_conversations_do_not_mix(self):
         engine = Engine()
@@ -283,8 +303,8 @@ class HearingTest(unittest.TestCase):
         a, b = Client(hearing, "a"), Client(hearing, "b")
         a.send(tone(1, 0.01) + tone(1, QUIET))
         b.send(tone(2, 0.01) + tone(1, QUIET))
-        self.assertEqual(finals(a.until(finals)), ["2.00 seconds"])
-        self.assertEqual(finals(b.until(finals)), ["3.00 seconds"])
+        self.assertEqual(finals(a.until(finals)), ["1.32 seconds"])
+        self.assertEqual(finals(b.until(finals)), ["2.32 seconds"])
 
     def test_an_ended_conversation_is_forgotten_also_while_it_is_recognized(self):
         engine = Engine()

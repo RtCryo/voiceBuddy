@@ -313,7 +313,7 @@ describe('a lone stop, which no turn carries', () => {
     const test = setup()
     await test.open()
     await pass(3000)
-    test.events().objected()
+    test.events().objected(false)
     return test
   }
 
@@ -356,7 +356,7 @@ describe('a lone stop, which no turn carries', () => {
     const preview = Promise.withResolvers<ReturnType<typeof answer>>()
     test.api.toolCalls.mockReturnValueOnce(preview.promise)
     await test.calls(ADD)
-    test.events().objected()
+    test.events().objected(false)
     preview.resolve(answer({ confirmation: review }))
     await flush()
     expect(test.view().countdown).toBe('manual')
@@ -367,7 +367,7 @@ describe('a lone stop, which no turn carries', () => {
   it('changes nothing for a critical confirmation', async () => {
     const test = setup()
     await test.open(critical)
-    test.events().objected()
+    test.events().objected(false)
     expect(test.view().countdown).toBeNull()
     await pass(60_000)
     expect(test.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'conf-1', false, 'timeout')

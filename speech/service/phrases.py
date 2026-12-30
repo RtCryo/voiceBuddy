@@ -39,6 +39,12 @@ INTERIM_LAST_FRAMES = 200
 # No provisional text once the speaker pauses for this long: the final text follows.
 INTERIM_MAX_SILENCE = 10
 
+# The recognition gets this much before the first and after the last audible frame. A short word such as
+# "no" is often turned into nothing, or into other words, when a second of silence surrounds it.
+EDGE_FRAMES = 8
+# A frame this much quieter than the speech of the phrase is not audible as a part of it.
+EDGE_BELOW = 20
+
 TARGET_LEVEL = 0.08
 MIN_GAIN = 0.5
 MAX_GAIN = 25
@@ -88,6 +94,7 @@ class Phrase:
     def sound(self, last_frames: int | None = None) -> np.ndarray:
         """The sound at the level that the recognition needs."""
         frames = self.frames[-last_frames:] if last_frames else self.frames
+        frames = self._trimmed(frames)
         # A short word nearby is less than a fifth of its phrase, most of which is the loudspeaker.
         levels = self.levels if self.nearby else [level for _, level in frames]
         gain = TARGET_LEVEL / max(1e-5, loudness(levels))
@@ -99,6 +106,13 @@ class Phrase:
             ]
             samples = samples * np.repeat(near > 0, FRAME)
         return np.clip(samples * min(MAX_GAIN, max(MIN_GAIN, gain)), -1, 1)
+
+
+    def _trimmed(self, frames: list[tuple[np.ndarray, float]]) -> list[tuple[np.ndarray, float]]:
+        """Without the silence before and after what can be heard of the phrase."""
+        audible = max(MIN_LEVEL, loudness(self.levels) / EDGE_BELOW)
+        loud = [index for index, (_, level) in enumerate(frames) if level > audible]
+        return frames[max(0, loud[0] - EDGE_FRAMES) : loud[-1] + 1 + EDGE_FRAMES] if loud else frames
 
 
 class PhraseFinder:

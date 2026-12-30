@@ -28,8 +28,8 @@ A tool with a preview is **critical** by default: a window lists what will happe
 
 A tool may instead declare a **review** with `_meta["homebuddy/confirmation-kind"]: "review"`, beside the
 name of its preview. The window then also accepts a spoken agreement, and confirms by itself after
-15 seconds in which nobody speaks and nothing runs, unless the user has said "stop" or something that
-reached no one; then it waits for an answer. Declare it only for a tool that adds something and
+15 seconds in which nothing is heard from the user. Once anything is heard, understood or not, it waits
+for a spoken agreement or a press. Declare it only for a tool that adds something and
 whose result is easy to undo. Never declare it for a tool that deletes, changes a whole series, or discards
 data: a review on a tool with `destructiveHint` is treated as critical, as is any unknown kind. One critical
 call makes the whole window of a request critical.

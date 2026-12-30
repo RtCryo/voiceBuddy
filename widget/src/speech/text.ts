@@ -33,6 +33,45 @@ export function takeSentences(buffer: string, all: boolean) {
   return { sentences: sentences.flatMap(parts).filter((sentence) => wordsOf(sentence).length), rest }
 }
 
+const wordSet = (words: string) => new Set(wordsOf(words))
+
+/**
+ * Words with which a user agrees, in all five languages, because the recognition may write a short word of
+ * one language in another, such as "Yeah" for "Ja".
+ */
+const AGREEMENTS = wordSet(`
+  yes yeah yep yup sure ok okay right correct fine good great perfect exactly absolutely agreed alright confirm save go mhm
+  ja jawohl jo jap genau richtig stimmt passt korrekt gut klar gern gerne mach speichern speicher speichere bitte
+  einverstanden perfekt super sicher natürlich ordnung bestätigen bestätige eintragen trag
+  да ага угу верно правильно точно конечно хорошо ок окей ладно давай давайте сохрани сохраняй сохраните сохранить
+  сохраняем запиши записывай записать подтверждаю подтверди согласен согласна отлично именно нормально норм идет пойдет
+  годится добавь добавляй создай создавай порядке так супер прекрасно замечательно
+  так вірно звісно звичайно добре гаразд збережи зберігай зберегти записуй підтверджую згоден згодна чудово авжеж порядку
+  додай додавай
+  oui ouais accord exactement exact parfait bien juste volontiers enregistre enregistrez enregistrer confirme confirmé
+  entendu ça vas
+`)
+
+/** With one of these, a sentence is not taken for agreement, whatever else it holds. */
+const AGAINST = wordSet(`
+  no not nope never don isn doesn but cancel
+  nein nicht kein keine aber abbrechen abbruch lösche
+  нет не неверно неправильно но отмени отмена отменить
+  ні але скасуй скасувати
+  non pas mais annule annuler
+`)
+
+/**
+ * What a turn says about an open review. `yes`: it clearly agrees, with a word that the assistant has not
+ * just said itself. `no`: it holds a refusal, a "but", or a stop word. `other`: neither.
+ */
+export function answerOf(heard: string, spoken: string): 'yes' | 'no' | 'other' {
+  const words = wordsOf(heard)
+  if (words.some((word) => AGAINST.has(word) || isStopWord(word, false))) return 'no'
+  const own = wordsOf(spoken)
+  return words.some((word) => AGREEMENTS.has(word) && !own.some((other) => alike(word, other))) ? 'yes' : 'other'
+}
+
 /** Of all languages, because the recognition may write a lone "Стоп" as "Stop". */
 const STOP_WORDS = new Set([
   'stop', 'wait', 'enough',

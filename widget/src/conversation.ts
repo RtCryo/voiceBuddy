@@ -61,6 +61,18 @@ const END_MESSAGES: Partial<Record<EndReason, string>> = {
   error: 'Voice control stopped because of an error.',
 }
 
+/**
+ * Asked aloud once per review when what the user said could not be understood. No yes, no, or negation in
+ * them: what the assistant has just said is not taken for the user's answer.
+ */
+export const ASK_AGAIN: Readonly<Record<string, string>> = {
+  en: 'Sorry, what was that? Shall I save it?',
+  de: 'Wie war das? Soll ich speichern?',
+  ru: 'Было плохо слышно. Сохранить?',
+  uk: 'Було погано чути. Зберегти?',
+  fr: 'Pardon ? J’enregistre ?',
+}
+
 const MICROPHONE_BLOCKED = 'The microphone is blocked. Allow it for this site in your browser, then press again.'
 
 /** How long to let the assistant finish a sentence before ending on request or at the limit. */
@@ -107,16 +119,21 @@ export class ConversationController {
   #confirmTimer?: ReturnType<typeof setTimeout>
   #lastWords?: ReturnType<typeof setTimeout>
   #countdown?: Count
-  /** When the confirmation window opened, and when the latest words that became a turn began. */
+  /** When the confirmation window opened, and when the latest words that agreed began. */
   #openedAt = 0
-  #saidAt = -Infinity
+  #agreedAt = -Infinity
   /** Confirmations on their way to the server. */
   #deciding = 0
   #limit = false
-  /** The user may have refused a review without an answer to it, so only a press or a yes stores it. */
+  /** Something was noticed from the user about a review, so time never stores it: only a yes or a press. */
   #unanswered = false
   /** The same, said while a change was under way and its window not there yet. */
   #objected = false
+  /**
+   * Of the open review: the model got a turn and asks itself, the fixed question is to be asked once
+   * nobody speaks, or it has been asked.
+   */
+  #question: 'none' | 'models' | 'due' | 'asked' = 'none'
   /** An end that waits for a review, and afterwards for the closing sentence. */
   #held?: EndReason
   #closing?: { reason: EndReason; spoke: boolean; timer?: ReturnType<typeof setTimeout>; latest: ReturnType<typeof setTimeout> }
@@ -228,42 +245,35 @@ export class ConversationController {
     this.#speaking = false
     this.#userSpeaking = false
     this.#endAfterSpeech = undefined
-    this.#saidAt = -Infinity
+    this.#agreedAt = -Infinity
     this.#deciding = 0
     this.#limit = false
     this.#unanswered = false
     this.#objected = false
+    this.#question = 'none'
     this.#held = undefined
     this.#outcome = ''
     const events: ConnectionEvents = {
       state: (state) => { if (generation === this.#generation) this.#speechState(state) },
       userSpeaking: (active) => { if (generation === this.#generation) { this.#userSpeaking = active; this.#refresh() } },
-      said: (startedAt) => {
+      said: (startedAt, answer = 'yes') => {
         if (generation !== this.#generation) return
-        this.#saidAt = Math.max(this.#saidAt, startedAt)
-        // After the daily limit a refusal may get no answer, so time must not store anything against it.
-        if (this.#limit && this.#view.confirmation?.kind === 'review') {
-          this.#unanswered = true
-          this.#refresh()
-        }
+        if (answer === 'yes') this.#agreedAt = Math.max(this.#agreedAt, startedAt)
+        else if (answer === 'no') this.#agreedAt = -Infinity
+        // The model answers the turn, so it is the one that asks.
+        if (this.#view.confirmation?.kind === 'review' && this.#question !== 'asked') this.#question = 'models'
+        this.#noticed()
       },
-      objected: () => {
+      objected: (unclear) => {
         if (generation !== this.#generation) return
-        if (this.#view.confirmation?.kind === 'review') {
-          this.#unanswered = true
-          this.#refresh()
-        } else if (this.#working > 0) this.#objected = true
+        if (unclear && this.#question === 'none') this.#question = 'due'
+        this.#noticed()
       },
       toolCalls: (calls) => { if (generation === this.#generation) void this.#toolCalls(calls, generation) },
       usage: (usage) => { if (generation === this.#generation) void this.#usage(usage, generation) },
       limit: () => {
         if (generation !== this.#generation) return
         this.#endSoon('limit')
-        // What was said about the review may just have been refused for the limit.
-        if (this.#view.confirmation?.kind === 'review' && this.#saidAt > this.#openedAt) {
-          this.#unanswered = true
-          this.#refresh()
-        }
       },
       error: (code, message) => {
         if (generation === this.#generation) void this.end(message === undefined ? 'connection' : 'error', message, code)
@@ -347,6 +357,28 @@ export class ConversationController {
     const quiet = state === 'listening' && !this.#userSpeaking
     this.#count(quiet)
     this.#settle(quiet)
+    if (quiet) this.#askAgain()
+  }
+
+  /** The user was heard. What a review shows is then no longer stored by time. */
+  #noticed() {
+    if (this.#view.confirmation?.kind === 'review') {
+      this.#unanswered = true
+      this.#refresh()
+    } else if (this.#working > 0) this.#objected = true
+  }
+
+  /** Asks what the user meant, without a request to the model. Once per review. */
+  #askAgain() {
+    if (this.#question !== 'due' || this.#view.confirmation?.kind !== 'review') return
+    const sentence = ASK_AGAIN[primaryLanguage(conversationLanguage(this.#config!.language, navigator.language))]
+    // After the daily limit a spoken answer would reach nobody. A provider that hears itself asks itself.
+    if (this.#limit || !sentence || !this.#connection?.say) return
+    this.#question = 'asked'
+    this.#connection.notify(`What the user said about the details on screen could not be understood, and they were asked aloud: "${sentence}" `
+      + 'The details are no longer stored by time. Call confirm_actions only for a clear agreement and cancel_actions for a refusal. '
+      + 'Do not ask this again.')
+    this.#connection.say(sentence)
   }
 
   /** Runs the time of a review while nobody speaks and nothing runs, and starts it anew after that. */
@@ -433,7 +465,11 @@ export class ConversationController {
     if (generation !== this.#generation) return
     for (const call of calls) connection.sendToolResult(call.callId, outputs.get(call.callId))
     this.#working--
-    if (ending) this.#endSoon('requested')
+    if (ending) {
+      this.#endSoon('requested')
+      // The end waits for a review that only a yes or a press decides now, so the user has to be asked.
+      if (this.#unanswered && this.#question !== 'asked') this.#question = 'due'
+    }
     // The assistant has already said goodbye when it only ends the conversation.
     // After the daily limit no further answer is asked for.
     if (!(ending && calls.length === 1) && !this.#limit) connection.requestReply()
@@ -446,7 +482,7 @@ export class ConversationController {
     if (!waiting) return { error: 'Nothing is waiting for confirmation. It may already have been decided.' }
     if (waiting.kind !== 'review')
       return { error: 'Only a press can confirm this. Ask the user to press Confirm on screen.' }
-    if (cancelling || this.#saidAt - NOTICE_MS <= this.#openedAt)
+    if (cancelling || this.#agreedAt - NOTICE_MS <= this.#openedAt)
       return { error: 'The user has not agreed since the details appeared, so nothing was stored. Ask whether everything is right, or ask to press Confirm.' }
     return await this.#decide(true, 'speech')
   }
@@ -526,6 +562,8 @@ export class ConversationController {
     this.#stopCount()
     this.#openedAt = performance.now()
     this.#unanswered = review && this.#objected
+    // What was said before the window is answered by the question that comes with it.
+    this.#question = this.#unanswered ? 'models' : 'none'
     this.#objected = false
     this.#set({ confirmation, countdown: review ? 'waiting' : null })
     clearTimeout(this.#confirmTimer)

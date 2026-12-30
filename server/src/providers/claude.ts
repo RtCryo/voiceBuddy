@@ -236,8 +236,12 @@ class ClaudeConversation implements TextConversation {
         if (type === 'assistant') {
           if (message.error) failure = message.error
           for (const block of message.message?.content ?? []) {
-            if (block.type === 'tool_use')
-              calls.push({ callId: block.id, name: block.name.replace(TOOL_PREFIX, ''), arguments: JSON.stringify(block.input ?? {}) })
+            if (block.type !== 'tool_use') continue
+            const name = block.name.replace(TOOL_PREFIX, '')
+            // Claude sometimes invents a name, such as "calendarbuddy__cancel_actions". Claude Code answers
+            // such a call itself and Claude tries again, so it must not be run here as well.
+            if (tools.some((tool) => tool.name === name))
+              calls.push({ callId: block.id, name, arguments: JSON.stringify(block.input ?? {}) })
           }
         } else if (type === 'rate_limit_event' && message.rate_limit_info?.status === 'rejected') failure = 'rate_limit'
         else if (event?.type === 'message_start') {
@@ -256,7 +260,7 @@ class ClaudeConversation implements TextConversation {
         } else if (event?.type === 'message_stop') {
           if (tokens) yield { type: 'usage', usage: usageOf(tokens) }
           tokens = undefined
-          if (stop === 'tool_use' && !signal.aborted && !cutting) {
+          if (stop === 'tool_use' && calls.length && !signal.aborted && !cutting) {
             for (const call of calls) this.outstanding.add(call.callId)
             yield { type: 'calls', calls }
             return

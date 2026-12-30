@@ -6,6 +6,7 @@ export type Sent =
   | { kind: 'result'; callId: string; output: unknown }
   | { kind: 'notify'; text: string }
   | { kind: 'reply' }
+  | { kind: 'say'; text: string }
 
 /** A provider without audio and cost. Tests and local development script it through `events`. */
 export function simulatedConnection(events: ConnectionEvents) {
@@ -21,6 +22,7 @@ export function simulatedConnection(events: ConnectionEvents) {
     sendToolResult: (callId, output) => { sent.push({ kind: 'result', callId, output }) },
     notify: (text) => { sent.push({ kind: 'notify', text }) },
     requestReply: () => { sent.push({ kind: 'reply' }) },
+    say: (text) => { sent.push({ kind: 'say', text }) },
     close: () => { open = false },
   }
   return {

@@ -35,8 +35,8 @@ export function claudeConnection(
   let recognizer: ServiceRecognizer | undefined
   let dialogue: Dialogue | undefined
 
-  function heard(words: string, startedAt: number, interrupted?: string) {
-    events.said(startedAt)
+  function heard(words: string, startedAt: number, interrupted: string | undefined, answer: 'yes' | 'no' | 'other') {
+    events.said(startedAt, answer)
     // The user went on speaking, so an answer to the earlier words is not wanted.
     stop()
     if (interrupted) {
@@ -113,7 +113,7 @@ export function claudeConnection(
         busy: () => running !== undefined || outstanding.size > 0,
         awaiting: options.awaitingAnswer,
         interrupted: stop,
-        objected: () => { if (!closed) events.objected() },
+        objected: (unclear) => { if (!closed) events.objected(unclear) },
         hearing(active) {
           if (active === hearing) return
           hearing = active
@@ -132,6 +132,10 @@ export function claudeConnection(
       if (replyWanted) requestReply()
     },
     examined: () => recognizer?.examined() ?? Promise.resolve(),
+    say(sentence) {
+      speaker.say(sentence)
+      speaker.finish()
+    },
     // voiceBuddy compares the tools itself with every turn.
     updateTools() {},
     sendToolResult(callId, output) {

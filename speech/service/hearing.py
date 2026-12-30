@@ -14,6 +14,9 @@ WORKERS = 2
 # A device that vanished without a word is forgotten after this time.
 IDLE_SECONDS = 60
 MAX_CONVERSATIONS = 32
+# A phrase without any word is told if at least this much of it is audible (0.24 s). Somebody may have said
+# a short word that was not understood; a click or a knock is shorter.
+UNCLEAR_FRAMES = 6
 
 Recognize = Callable[[np.ndarray], str]
 # operation, outcome, and seconds only: words and sound never reach the log.
@@ -231,7 +234,7 @@ class Hearing:
             conversation.parts = [text] if phrase.goes_on and spoken else []
             # The text may wait for its delivery, the sound is no longer needed.
             phrase.frames.clear()
-            if spoken and not phrase.goes_on:
-                conversation.texts.append(Text(phrase, text))
+            if not phrase.goes_on and (spoken or phrase.loud >= UNCLEAR_FRAMES):
+                conversation.texts.append(Text(phrase, text if spoken else ""))
         if final or phrase is conversation.finder.current:
             conversation.interim = Text(phrase, text) if spoken and not final else None

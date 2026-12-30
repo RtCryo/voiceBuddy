@@ -120,7 +120,8 @@ forgets a conversation at its end or after one minute without sound.
    provider session with the user's settings.
 3. The provider asks for tool calls; the widget posts them; voiceBuddy calls the product with the
    user's token. A tool that declares a preview tool waits for the user: voiceBuddy calls the
-   preview, holds the bound arguments, and runs the real tool after a confirmation.
+   preview, holds the bound arguments, and runs the real tool after a confirmation. The Claude adapter runs only
+   calls of names that it offered; Claude Code answers an invented one, and Claude repeats the call.
 4. The widget reports token usage after each response and the end of the conversation. For Claude,
    voiceBuddy records the usage itself.
 
@@ -129,7 +130,7 @@ forgets a conversation at its end or after one minute without sound.
 | Kind | Declared by | Runs after | Discarded |
 |---|---|---|---|
 | `critical` | a preview | a press on Confirm | after 60 seconds, or with the conversation |
-| `review` | a preview and `homebuddy/confirmation-kind: "review"`, no destructive hint | a press, a spoken agreement, or 15 seconds of silence | with the conversation, at the latest one minute after its maximum duration |
+| `review` | a preview and `homebuddy/confirmation-kind: "review"`, no destructive hint | a press, a spoken agreement, or 15 seconds in which nothing is heard from the user | with the conversation, at the latest one minute after its maximum duration |
 
 `POST /voice/api/sessions/{id}/confirmations/{confirmationId}` takes `confirm` and `by` (`button`, `speech`,
 `timeout`; missing means `button`). The server answers 409 to `speech` and `timeout` for a critical
@@ -139,15 +140,23 @@ arguments once. It cannot verify a press or speech; it trusts the user's browser
 The rest is in the widget ([conversation.ts](../widget/src/conversation.ts)):
 
 - The model confirms with the tool `confirm_actions`, which the widget runs itself. It accepts it only for a
-  review, and only if words of the user that began after the window opened have become a turn.
+  review, and only if words of the user that began after the window opened have become a turn. In the composed
+  mode the latest words that agree or refuse must agree ([`answerOf`](../widget/src/speech/text.ts)): a word of
+  agreement that the assistant has not just said, and no refusal, "but", or stop word. A phrase that may be the
+  assistant's own voice does not agree.
 - The time of a review runs while nobody speaks and nothing runs. When it is over, the widget waits until all
   sound recorded so far has been examined. With OpenAI, which reports no such progress, it gives the report
   of a beginning one more second and waits while the connection is down.
 - While a review is open, the [dialogue](../widget/src/speech/dialogue.ts) accepts a single word and a
   refusal, also beside the assistant's voice, but nothing the assistant has just said.
-- A lone stop word, and speech that is dropped and may refuse, end the countdown of that window: only a press
-  or a spoken yes stores it then. With OpenAI the widget has no words, so the instructions have the model take
-  a lone stop as a refusal.
+- Once something is noticed from the user (a turn, a lone stop word, a dropped phrase that may be theirs, or
+  a phrase with audible sound and no words), time never stores that window: only a spoken yes, Confirm, or
+  Cancel decide it, and it ends at the latest with the conversation. A corrected record is a new window.
+- If what was noticed is neither a turn nor a stop word, the widget asks once per window, with a fixed sentence
+  in the language of the conversation and without a request to the model, whether to save. It tells the model
+  with the next turn. A turn is answered by the model, which asks itself.
+- With OpenAI the widget has no words: committed speech of the user stops the time, the instructions have the
+  model ask once and take a lone stop as a refusal, and agreement cannot be checked in the widget.
 - An end that the user asks for, and the end at the daily limit, wait for the review. After the limit no
-  answer is requested; if the user says something then, only a press stores the record.
+  answer is requested and nothing is asked; if the user says something then, only a press stores the record.
 
