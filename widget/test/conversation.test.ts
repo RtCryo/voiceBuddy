@@ -338,14 +338,14 @@ describe('confirmation', () => {
     await vi.advanceTimersByTimeAsync(59_000)
     expect(test.controller.view.state).toBe('listening')
     await vi.advanceTimersByTimeAsync(2000)
-    expect(test.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'conf-1', false)
+    expect(test.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'conf-1', false, 'timeout')
     expect(test.controller.view.confirmation).toBeNull()
   })
 
   it('is discarded by a spoken cancel', async () => {
     const test = await waiting()
     await test.calls('cancel_actions')
-    expect(test.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'conf-1', false)
+    expect(test.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'conf-1', false, 'speech')
     expect(test.connection.sent.at(-2)).toMatchObject({ output: { cancelled: true } })
   })
 

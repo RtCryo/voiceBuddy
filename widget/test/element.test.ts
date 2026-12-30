@@ -1,5 +1,6 @@
 import axe from 'axe-core'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Confirmation } from '../../shared/types.ts'
 import { HomebuddyVoice } from '../src/element.ts'
 import '../src/main.ts'
 import { answer, config, confirmation, fakes, flush } from './support.ts'
@@ -136,6 +137,69 @@ describe('<homebuddy-voice>', () => {
     await flush()
     expect(world.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'conf-1', false)
     expect(dialog.open).toBe(false)
+  })
+
+  const show = async (confirmation: Confirmation) => {
+    const world = fakes()
+    world.api.toolCalls.mockResolvedValue(answer({ confirmation }))
+    const view = await mount(world)
+    await view.press()
+    world.connection.calls({ callId: 'c1', name: 'calendarbuddy__create_appointment', arguments: '{}' })
+    await flush()
+    return { ...view, dialog: view.find<HTMLDialogElement>('.confirm'), focused: () => view.element.shadowRoot!.activeElement?.textContent }
+  }
+  const markup = '<img src=x onerror=alert(1)>\n<b>second line</b>'
+  const review: Confirmation = {
+    id: 'rev-1', kind: 'review', title: 'New appointment', danger: false, expiresInSeconds: 600,
+    items: [{ text: markup, fields: [{ label: 'When', value: 'Wed 30 Dec 2026' }, { label: '<i>Notes</i>', value: markup }] }],
+  }
+
+  it('shows the fields of a review as text, with Confirm focused and a countdown', async () => {
+    const view = await show(review)
+    expect(view.dialog.open).toBe(true)
+    expect([...view.dialog.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['When', '<i>Notes</i>'])
+    expect(view.dialog.querySelectorAll('dd')[1]!.textContent).toBe(markup)
+    expect(view.dialog.querySelectorAll('img, b, i')).toHaveLength(0)
+    expect(view.focused()).toBe('Confirm')
+    expect(view.find('.confirm .primary').textContent).toBe('Confirm')
+    const line = view.find('.countdown')
+    expect(line.textContent).toBe('Confirms automatically in 15 s')
+    // The line changes every second without telling; the description is read once.
+    expect(line.getAttribute('aria-hidden')).toBe('true')
+    expect(view.dialog.getAttribute('aria-describedby')).toBe('confirm-countdown-note')
+    expect(view.find('#confirm-countdown-note').textContent).toContain('after 15 seconds of silence')
+    const status = view.find('[role="status"] span').firstChild
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(line.textContent).toBe('Confirms automatically in 12 s')
+    expect(view.find('[role="status"] span').firstChild).toBe(status)
+    view.world.connection.events.userSpeaking(true)
+    expect(line.textContent).toBe('Waiting for you to finish')
+    expect(await violations(view.element)).toEqual([])
+    await view.press('.confirm .primary')
+    expect(view.world.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'rev-1', true)
+    expect(view.dialog.open).toBe(false)
+  })
+
+  it('opens the window again if the browser has closed it', async () => {
+    const view = await show(review)
+    view.dialog.open = false
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view.dialog.open).toBe(true)
+  })
+
+  it('cancels a review on Escape', async () => {
+    const view = await show(review)
+    view.dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+    await flush()
+    expect(view.world.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'rev-1', false)
+    expect(view.find('[role="status"]').textContent).toContain('Nothing was saved.')
+  })
+
+  it('has no countdown and focuses Cancel for a critical action', async () => {
+    const view = await show(confirmation)
+    expect(view.find<HTMLElement>('.countdown').hidden).toBe(true)
+    expect(view.dialog.hasAttribute('aria-describedby')).toBe(false)
+    expect(view.focused()).toBe('Cancel')
   })
 
   it('ends when the page is hidden', async () => {

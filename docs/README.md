@@ -12,6 +12,9 @@
 - Hearing and speaking on the homeBuddy computer: [add-server-speech](../openspec/changes/archive/2026-12-30-add-server-speech/proposal.md)
   ([design and measurements](../openspec/changes/archive/2026-12-30-add-server-speech/design.md), [tasks](../openspec/changes/archive/2026-12-30-add-server-speech/tasks.md),
   [server-speech](../openspec/specs/server-speech/spec.md))
+- Reviewing a new record before it is stored: [add-review-confirmation](../openspec/changes/archive/2026-12-30-add-review-confirmation/proposal.md)
+  ([design](../openspec/changes/archive/2026-12-30-add-review-confirmation/design.md), [tasks](../openspec/changes/archive/2026-12-30-add-review-confirmation/tasks.md),
+  [guide](connecting-a-product.md#critical-or-review))
 - Claude as a provider: [add-claude-provider](../openspec/changes/archive/2026-12-28-add-claude-provider/proposal.md)
 - Choosing the browser's voice, since replaced: [add-browser-voice-choice](../openspec/changes/archive/2026-12-28-add-browser-voice-choice/proposal.md)
 - Placing the button: [add-voice-button-offsets](../openspec/changes/archive/2026-12-28-add-voice-button-offsets/proposal.md) ([guide](connecting-a-product.md#place-the-button), [styles](../widget/src/styles.ts))

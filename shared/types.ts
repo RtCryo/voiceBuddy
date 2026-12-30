@@ -8,10 +8,23 @@ export type ToolCall = { callId: string; name: string; arguments: string }
 
 export type ToolCallResult = { callId: string; output: unknown }
 
+/**
+ * `critical`: only a press runs it. `review`: the user may also say yes, or let the time pass
+ * (homebuddy-voice).
+ */
+export type ConfirmationKind = 'critical' | 'review'
+
+/** Who decided a confirmation. */
+export const DECIDERS = ['button', 'speech', 'timeout'] as const
+export type Decider = typeof DECIDERS[number]
+
+export type ConfirmationItem = { text: string; details?: string; fields?: { label: string; value: string }[] }
+
 export type Confirmation = {
   id: string
+  kind: ConfirmationKind
   title: string
-  items: { text: string; details?: string }[]
+  items: ConfirmationItem[]
   danger: boolean
   expiresInSeconds: number
 }
@@ -104,6 +117,7 @@ export type SessionResponse = { sessionId: string; provider: string; connection:
 /** Tools that voiceBuddy adds to every conversation and that the widget runs itself. */
 export const END_TOOL = 'end_conversation'
 export const CANCEL_TOOL = 'cancel_actions'
+export const CONFIRM_TOOL = 'confirm_actions'
 
 export type Settings = {
   version: number

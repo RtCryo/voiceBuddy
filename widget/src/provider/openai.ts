@@ -1,4 +1,4 @@
-import type { ToolDefinition, Usage } from '../../../shared/types.ts'
+import { CONFIRM_TOOL, type ToolDefinition, type Usage } from '../../../shared/types.ts'
 import type { ConnectionEvents, ProviderConnection } from './types.ts'
 
 type Peer = Pick<RTCPeerConnection,
@@ -8,6 +8,7 @@ type Peer = Pick<RTCPeerConnection,
 type ServerEvent = {
   type: string
   response?: {
+    status?: string
     usage?: {
       input_token_details?: {
         audio_tokens?: number
@@ -33,6 +34,9 @@ export function openAiUsage(usage: NonNullable<NonNullable<ServerEvent['response
   }
 }
 
+/** OpenAI does not say how far it has listened, so the report of a beginning gets this long to arrive. */
+const REPORT_MS = 1000
+
 export function openAiConnection(
   events: ConnectionEvents,
   createPeer: () => Peer = () => new RTCPeerConnection() as unknown as Peer,
@@ -43,6 +47,12 @@ export function openAiConnection(
   let responding = false
   let replyWanted = false
   let closed = false
+  let hearing = false
+  /** An answer to what the user said, or to a request, is being made. */
+  let awaited = false
+  let spokeAt: number | undefined
+  /** The user counts as speaking from the first sound until the answer to it is there. */
+  const report = () => { if (!closed) events.userSpeaking(hearing || awaited) }
 
   const send = (event: object) => {
     if (channel?.readyState === 'open') channel.send(JSON.stringify(event))
@@ -54,21 +64,33 @@ export function openAiConnection(
       responding = true
       send({ type: 'response.create' })
     }
+    awaited = true
+    report()
   }
   const lost = () => { if (!closed) events.error('connection-lost') }
 
   const receive = (event: ServerEvent) => {
     switch (event.type) {
-      case 'response.created': responding = true; break
-      case 'input_audio_buffer.speech_started': events.userSpeaking(true); break
-      case 'input_audio_buffer.speech_stopped': events.userSpeaking(false); break
+      case 'response.created': responding = true; awaited = true; report(); break
+      case 'input_audio_buffer.speech_started': hearing = true; spokeAt = performance.now(); report(); break
+      // The server starts an answer by itself.
+      case 'input_audio_buffer.speech_stopped': hearing = false; awaited = true; report(); break
+      case 'input_audio_buffer.committed':
+        if (spokeAt !== undefined) events.said(spokeAt)
+        spokeAt = undefined
+        break
       case 'output_audio_buffer.started': events.state('speaking'); break
       case 'output_audio_buffer.stopped':
       case 'output_audio_buffer.cleared': events.state('listening'); break
       case 'response.done': {
         responding = false
+        awaited = false
+        report()
         if (event.response?.usage) events.usage(openAiUsage(event.response.usage))
-        const calls = (event.response?.output ?? []).filter((item) => item.type === 'function_call')
+        const complete = (event.response?.status ?? 'completed') === 'completed'
+        const calls = (event.response?.output ?? []).filter((item) => item.type === 'function_call'
+          // An agreement that the user has spoken over is none.
+          && (complete || item.name !== CONFIRM_TOOL))
           .map((item) => ({ callId: item.call_id!, name: item.name!, arguments: item.arguments ?? '{}' }))
         if (calls.length) events.toolCalls(calls)
         else if (replyWanted) {
@@ -107,6 +129,13 @@ export function openAiConnection(
       send({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text }] } })
     },
     requestReply,
+    async examined() {
+      for (;;) {
+        await new Promise((resolve) => { setTimeout(resolve, REPORT_MS) })
+        // Without a connection nothing that the user says arrives.
+        if (closed || (channel?.readyState === 'open' && !['disconnected', 'failed'].includes(peer!.connectionState))) return
+      }
+    },
     close() {
       closed = true
       if (audio) audio.srcObject = null

@@ -6,7 +6,7 @@ import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest, LogController } from 'fastify'
 import { knowsLanguage, MAX_PIECE_BYTES, MAX_SENTENCE } from '../../shared/speech.ts'
 import {
-  FAILURE_CODES, type FailureCode, type PageAction, type SessionRequest, type SettingsView, type ToolCall, type TurnEvent, type TurnInput,
+  type Decider, DECIDERS, FAILURE_CODES, type FailureCode, type PageAction, type SessionRequest, type SettingsView, type ToolCall, type TurnEvent, type TurnInput,
   type Usage, type VoiceConfig,
 } from '../../shared/types.ts'
 import { primaryLanguage } from '../../shared/voices.ts'
@@ -177,6 +177,8 @@ export function buildApp(dependencies: Dependencies) {
     const conversation = await conversations.prepare({
       account: account.id, product: input.product, provider: provider.id, model: choice.model,
       pageActions: input.pageActions ?? [],
+      // The same margin as for the words of the conversation, for the time it takes to open it.
+      maxSeconds: current.maxDurationSeconds + 60,
     }, token)
     const started = performance.now()
     let connection
@@ -227,9 +229,12 @@ export function buildApp(dependencies: Dependencies) {
   }))
 
   app.post('/voice/api/sessions/:id/confirmations/:confirmation', inConversation(async (request, reply, conversation, token) => {
-    const confirm = body(request).confirm
-    if (typeof confirm !== 'boolean') return reply.code(400).send({ message: 'Invalid confirmation.' })
-    const result = await conversations.confirm(conversation, params(request).confirmation!, confirm, token)
+    // A widget script from before `by` existed only confirms by a press.
+    const { confirm, by = 'button' } = body(request)
+    if (typeof confirm !== 'boolean' || !DECIDERS.includes(by as Decider))
+      return reply.code(400).send({ message: 'Invalid confirmation.' })
+    const result = await conversations.confirm(conversation, params(request).confirmation!, confirm, by as Decider, token)
+    if (result === 'press') return reply.code(409).send({ code: 'press_required', message: 'Only a press confirms this.' })
     return result ?? notFound(reply)
   }))
 
@@ -375,8 +380,7 @@ export function buildApp(dependencies: Dependencies) {
       }, 'conversation failed')
     }
     // Usage of the last response may still arrive, so the conversation only loses its pending actions.
-    conversation.pending = undefined
-    conversations.forget(conversation)
+    conversations.end(conversation)
     return {}
   }))
 

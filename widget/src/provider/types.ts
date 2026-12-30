@@ -6,6 +6,8 @@ export type ConnectionEvents = {
   state(state: 'listening' | 'speaking'): void
   /** True while somebody seems to be speaking, or the user waits for an answer. */
   userSpeaking(active: boolean): void
+  /** What the user said has become a turn. `startedAt` is when it began, in the time of `performance.now()`. */
+  said(startedAt: number): void
   /** All tool calls of one response together. */
   toolCalls(calls: ToolCall[]): void
   usage(usage: Usage): void
@@ -21,6 +23,8 @@ export type ConnectionOptions = {
   language: string
   /** For a provider without speech of its own; created by the press, because browsers require that. */
   audio?: AudioContext
+  /** Whether a review is open, so that a single word may be its answer. */
+  awaitingAnswer(): boolean
   /** Sends sound of the open conversation to the speech service. */
   hear: Hear
   /** Gets a sentence from the speech service. */

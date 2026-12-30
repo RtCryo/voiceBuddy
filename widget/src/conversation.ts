@@ -1,5 +1,8 @@
 import { knowsLanguage } from '../../shared/speech.ts'
-import { CANCEL_TOOL, type Confirmation, END_TOOL, type FailureCode, type PageAction, type ToolCall, type Usage, type VoiceConfig } from '../../shared/types.ts'
+import {
+  CANCEL_TOOL, type Confirmation, CONFIRM_TOOL, type Decider, END_TOOL, type FailureCode, type PageAction, type ToolCall, type Usage,
+  type VoiceConfig,
+} from '../../shared/types.ts'
 import { conversationLanguage, languageName, primaryLanguage } from '../../shared/voices.ts'
 import { ApiError, type VoiceApi } from './api.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './provider/types.ts'
@@ -18,7 +21,14 @@ export type View = {
   /** The homeBuddy computer hears and speaks for this provider. */
   homeSpeech: boolean
   confirmation: Confirmation | null
+  /** Of an open review: the seconds left, or why the time does not count. */
+  countdown: Countdown | null
 }
+
+type Count = { timer?: ReturnType<typeof setInterval> }
+
+/** `waiting`: somebody speaks or something runs. `manual`: only a press stores it now. */
+export type Countdown = number | 'waiting' | 'saving' | 'manual'
 
 export type Registration = {
   contract: number
@@ -55,6 +65,14 @@ const MICROPHONE_BLOCKED = 'The microphone is blocked. Allow it for this site in
 
 /** How long to let the assistant finish a sentence before ending on request or at the limit. */
 const LAST_WORDS_MS = 6000
+/** After a review that the end waited for: this much silence follows the closing sentence. */
+const CLOSING_PAUSE_MS = 1500
+/** The end of a conversation waits no longer than this for the closing sentence. */
+const CLOSING_MAX_MS = 30_000
+/** How long nobody must speak and nothing may run until a review confirms itself. */
+export const REVIEW_SECONDS = 15
+/** What the user says is noticed a moment after it began, so words this close to a window are older than it. */
+const NOTICE_MS = 400
 
 /**
  * The conversation rules: states, timers, tool calls, and confirmation. It has no DOM, so it is
@@ -65,7 +83,7 @@ export class ConversationController {
   readonly #deps: Dependencies
   #view: View = {
     state: 'idle', message: '', settingsLink: false, providerName: '', homeSpeech: false,
-    confirmation: null,
+    confirmation: null, countdown: null,
   }
   /** Changes with every start and end, so late answers of an earlier conversation are dropped. */
   #generation = 0
@@ -88,6 +106,20 @@ export class ConversationController {
   #watch?: ReturnType<typeof setInterval>
   #confirmTimer?: ReturnType<typeof setTimeout>
   #lastWords?: ReturnType<typeof setTimeout>
+  #countdown?: Count
+  /** When the confirmation window opened, and when the latest words that became a turn began. */
+  #openedAt = 0
+  #saidAt = -Infinity
+  /** Confirmations on their way to the server. */
+  #deciding = 0
+  #limit = false
+  /** The user has said something about a review that nobody can answer any more. */
+  #unanswered = false
+  /** An end that waits for a review, and afterwards for the closing sentence. */
+  #held?: EndReason
+  #closing?: { reason: EndReason; spoke: boolean; timer?: ReturnType<typeof setTimeout>; latest: ReturnType<typeof setTimeout> }
+  /** What became of the latest confirmation. */
+  #outcome = ''
 
   constructor(options: Registration, deps: Dependencies) {
     this.#options = options
@@ -123,7 +155,7 @@ export class ConversationController {
 
   #fail(message: string, settingsLink = false) {
     this.#closeAudio()
-    this.#set({ state: 'error', message, settingsLink, confirmation: null })
+    this.#set({ state: 'error', message, settingsLink, confirmation: null, countdown: null })
   }
 
   async press(): Promise<void> {
@@ -194,12 +226,35 @@ export class ConversationController {
     this.#speaking = false
     this.#userSpeaking = false
     this.#endAfterSpeech = undefined
+    this.#saidAt = -Infinity
+    this.#deciding = 0
+    this.#limit = false
+    this.#unanswered = false
+    this.#held = undefined
+    this.#outcome = ''
     const events: ConnectionEvents = {
       state: (state) => { if (generation === this.#generation) this.#speechState(state) },
       userSpeaking: (active) => { if (generation === this.#generation) { this.#userSpeaking = active; this.#refresh() } },
+      said: (startedAt) => {
+        if (generation !== this.#generation) return
+        this.#saidAt = Math.max(this.#saidAt, startedAt)
+        // After the daily limit a refusal may get no answer, so time must not store anything against it.
+        if (this.#limit && this.#view.confirmation?.kind === 'review') {
+          this.#unanswered = true
+          this.#refresh()
+        }
+      },
       toolCalls: (calls) => { if (generation === this.#generation) void this.#toolCalls(calls, generation) },
       usage: (usage) => { if (generation === this.#generation) void this.#usage(usage, generation) },
-      limit: () => { if (generation === this.#generation) this.#endSoon('limit') },
+      limit: () => {
+        if (generation !== this.#generation) return
+        this.#endSoon('limit')
+        // What was said about the review may just have been refused for the limit.
+        if (this.#view.confirmation?.kind === 'review' && this.#saidAt > this.#openedAt) {
+          this.#unanswered = true
+          this.#refresh()
+        }
+      },
       error: (code, message) => {
         if (generation === this.#generation) void this.end(message === undefined ? 'connection' : 'error', message, code)
       },
@@ -216,6 +271,7 @@ export class ConversationController {
     const options: ConnectionOptions = {
       language: conversationLanguage(config.language, navigator.language),
       audio: this.#audio,
+      awaitingAnswer: () => generation === this.#generation && this.#view.confirmation?.kind === 'review',
       turn: (input, signal) => signedIn(api.turn(this.#session!, input, signal)),
       hear: (piece, sound, signal) => signedIn(api.hear(this.#session!, piece, sound, signal)),
       speak: (text, signal) => signedIn(api.speak(this.#session!, text, signal)),
@@ -258,7 +314,8 @@ export class ConversationController {
 
   #speechState(state: 'listening' | 'speaking') {
     this.#speaking = state === 'speaking'
-    if (!this.#speaking && this.#endAfterSpeech) return void this.end(this.#endAfterSpeech)
+    if (this.#speaking && this.#closing) this.#closing.spoke = true
+    if (!this.#speaking && this.#endAfterSpeech) this.#endNow(this.#endAfterSpeech)
     this.#refresh()
   }
 
@@ -277,6 +334,43 @@ export class ConversationController {
         if (this.#silence === timer) void this.end('silence')
       }, this.#config!.silenceTimeoutSeconds * 1000)
     }
+    const quiet = state === 'listening' && !this.#userSpeaking
+    this.#count(quiet)
+    this.#settle(quiet)
+  }
+
+  /** Runs the time of a review while nobody speaks and nothing runs, and starts it anew after that. */
+  #count(quiet: boolean) {
+    if (this.#view.confirmation?.kind !== 'review') return this.#stopCount()
+    if (!quiet || this.#unanswered) {
+      this.#stopCount()
+      return this.#showCountdown(this.#unanswered ? 'manual' : 'waiting')
+    }
+    if (this.#countdown) return
+    let left = REVIEW_SECONDS
+    const own: Count = this.#countdown = {}
+    own.timer = setInterval(() => {
+      if (--left > 0) return this.#showCountdown(left)
+      clearInterval(own.timer)
+      void this.#runOut(own)
+    }, 1000)
+    this.#showCountdown(left)
+  }
+
+  #showCountdown(countdown: Countdown) {
+    if (this.#view.countdown !== countdown) this.#set({ countdown })
+  }
+
+  #stopCount() {
+    clearInterval(this.#countdown?.timer)
+    this.#countdown = undefined
+  }
+
+  async #runOut(countdown: Count) {
+    this.#showCountdown('saving')
+    // The user may have begun to speak a moment ago. Then the countdown is no longer the current one.
+    await this.#connection?.examined?.()
+    if (this.#countdown === countdown) await this.#decide(true, 'timeout')
   }
 
   async #toolCalls(calls: ToolCall[], generation: number) {
@@ -285,6 +379,8 @@ export class ConversationController {
     const outputs = new Map<string, unknown>()
     const remote: ToolCall[] = []
     let ending = false
+    // A response that also cancels does not agree to what it cancels.
+    const cancelling = calls.some((call) => call.name === CANCEL_TOOL)
     this.#working++
     this.#refresh()
     for (const call of calls) {
@@ -294,8 +390,10 @@ export class ConversationController {
         outputs.set(call.callId, { ok: true })
       } else if (call.name === CANCEL_TOOL) {
         const had = this.#view.confirmation !== null
-        await this.#decide(false, false)
+        await this.#decide(false, 'speech')
         outputs.set(call.callId, had ? { cancelled: true } : { error: 'Nothing is waiting for confirmation.' })
+      } else if (call.name === CONFIRM_TOOL) {
+        outputs.set(call.callId, await this.#confirmBySpeech(cancelling))
       } else if (action) {
         try {
           await action.run(JSON.parse(call.arguments || '{}') as Record<string, unknown>)
@@ -326,14 +424,74 @@ export class ConversationController {
     this.#working--
     if (ending) this.#endSoon('requested')
     // The assistant has already said goodbye when it only ends the conversation.
-    if (!(ending && calls.length === 1)) connection.requestReply()
+    // After the daily limit no further answer is asked for.
+    if (!(ending && calls.length === 1) && !this.#limit) connection.requestReply()
     this.#refresh()
   }
 
+  /** The model says that the user agreed. Only a review, and only words since its window opened, can do that. */
+  async #confirmBySpeech(cancelling: boolean): Promise<unknown> {
+    const waiting = this.#view.confirmation
+    if (!waiting) return { error: 'Nothing is waiting for confirmation. It may already have been decided.' }
+    if (waiting.kind !== 'review')
+      return { error: 'Only a press can confirm this. Ask the user to press Confirm on screen.' }
+    if (cancelling || this.#saidAt - NOTICE_MS <= this.#openedAt)
+      return { error: 'The user has not agreed since the details appeared, so nothing was stored. Ask whether everything is right, or ask to press Confirm.' }
+    return await this.#decide(true, 'speech')
+  }
+
   #endSoon(reason: EndReason) {
+    if (reason === 'limit') this.#limit = true
+    // An end that already waits keeps waiting; the limit is the reason that counts.
+    const waiting = this.#closing ?? (this.#held ? { reason: this.#held } : undefined)
+    if (waiting) {
+      if (reason !== 'limit') return
+      if (this.#closing) this.#closing.reason = reason
+      else this.#held = reason
+      return
+    }
+    if (this.#view.confirmation?.kind === 'review' || this.#deciding) return this.#hold(reason)
     this.#endAfterSpeech = reason
     clearTimeout(this.#lastWords)
-    this.#lastWords = setTimeout(() => void this.end(reason), this.#speaking ? LAST_WORDS_MS : LAST_WORDS_MS / 3)
+    this.#lastWords = setTimeout(() => this.#endNow(reason), this.#speaking ? LAST_WORDS_MS : LAST_WORDS_MS / 3)
+  }
+
+  #endNow(reason: EndReason) {
+    // Something may still open or decide a review.
+    if (this.#view.confirmation?.kind === 'review' || this.#working > 0 || this.#deciding) return this.#hold(reason)
+    void this.end(reason)
+  }
+
+  #hold(reason: EndReason) {
+    this.#held = this.#limit ? 'limit' : reason
+    this.#endAfterSpeech = undefined
+    clearTimeout(this.#lastWords)
+  }
+
+  /** Carries out an end that waited for a review. */
+  #settle(quiet: boolean) {
+    if (this.#held && this.#view.confirmation?.kind !== 'review' && !this.#working && !this.#deciding) {
+      const reason = this.#held
+      this.#held = undefined
+      // At the limit nothing more is said; otherwise the assistant still tells the result.
+      if (this.#limit || this.#view.confirmation) return this.#endAfterReview(reason)
+      this.#closing = { reason, spoke: false, latest: setTimeout(() => this.#endAfterReview(this.#closing!.reason), CLOSING_MAX_MS) }
+    }
+    const closing = this.#closing
+    if (!closing) return
+    clearTimeout(closing.timer)
+    if (quiet) closing.timer = setTimeout(() => this.#endAfterReview(closing.reason), closing.spoke ? CLOSING_PAUSE_MS : LAST_WORDS_MS)
+  }
+
+  /** The status line keeps what became of the review. */
+  #endAfterReview(reason: EndReason) {
+    void this.end(reason, [this.#outcome, END_MESSAGES[reason]].filter(Boolean).join(' '))
+  }
+
+  #stopClosing() {
+    clearTimeout(this.#closing?.timer)
+    clearTimeout(this.#closing?.latest)
+    this.#closing = undefined
   }
 
   async #usage(usage: Usage, generation: number) {
@@ -347,50 +505,81 @@ export class ConversationController {
   }
 
   #ask(confirmation: Confirmation) {
-    this.#set({ confirmation })
+    const review = confirmation.kind === 'review'
+    // An end that was already on its way waits for this review.
+    const ending = this.#closing?.reason ?? this.#endAfterSpeech
+    if (review && ending) {
+      this.#stopClosing()
+      this.#hold(ending)
+    }
+    this.#stopCount()
+    this.#openedAt = performance.now()
+    this.#unanswered = false
+    this.#set({ confirmation, countdown: review ? 'waiting' : null })
     clearTimeout(this.#confirmTimer)
-    this.#confirmTimer = setTimeout(() => void this.#expire(), confirmation.expiresInSeconds * 1000)
+    // A review lasts as long as the conversation, so pauses do not use up its time.
+    if (!review) this.#confirmTimer = setTimeout(() => void this.#expire(), confirmation.expiresInSeconds * 1000)
     this.#refresh()
   }
 
   async #expire() {
     if (!this.#view.confirmation) return
-    await this.#decide(false, false)
+    await this.#decide(false, 'timeout')
+    if (this.#limit) return
     this.#connection?.notify('Nobody confirmed in time, so the actions were discarded. Tell the user briefly.')
     this.#connection?.requestReply()
   }
 
   /** The user pressed Confirm or Cancel. */
-  decide(confirm: boolean): Promise<void> {
-    return this.#decide(confirm, true)
+  async decide(confirm: boolean): Promise<void> {
+    await this.#decide(confirm, 'button')
   }
 
-  async #decide(confirm: boolean, report: boolean) {
+  /**
+   * Closes the window and confirms or cancels once. Returns the result for the model. What the model did
+   * not ask for itself is reported to it.
+   */
+  async #decide(confirm: boolean, by: Decider): Promise<unknown> {
     const confirmation = this.#view.confirmation
     if (!confirmation || !this.#session) return
     const generation = this.#generation
+    const review = confirmation.kind === 'review'
+    // A press on Confirm or Cancel, and the time of a review, are news to the model.
+    const report = by === 'button' || (review && by === 'timeout')
     clearTimeout(this.#confirmTimer)
+    this.#stopCount()
+    this.#deciding++
     // Removing the dialog first makes a second press impossible.
-    this.#set({ confirmation: null })
-    let text: string
+    this.#set({ confirmation: null, countdown: null })
+    let output: unknown
+    let message: string
     try {
-      const result = await this.#deps.api.confirm(this.#session, confirmation.id, confirm)
+      const result = await this.#deps.api.confirm(this.#session, confirmation.id, confirm, ...(by === 'button' ? [] : [by]))
       if (result.changed.length) this.#options.onChanged?.(result.changed)
-      text = `Confirmation result: ${JSON.stringify({ outcome: result.outcome, results: result.results })}.`
-      this.#set({
-        message: result.results.some((entry) => !entry.ok) ? 'Some actions failed.' : confirm ? 'Done.' : 'Cancelled.',
-      })
+      output = { outcome: result.outcome, results: result.results }
+      const failed = result.results.find((entry) => !entry.ok)
+      if (!confirm) message = review ? 'Nothing was saved.' : 'Cancelled.'
+      else if (!review) message = failed ? 'Some actions failed.' : 'Done.'
+      else message = failed ? `Not saved: ${String((failed.output as { error?: unknown } | null)?.error ?? 'the product refused it.')}` : 'Saved.'
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return this.#signedOut()
-      text = 'The confirmation was not accepted, so nothing was changed.'
-      this.#set({ message: 'The actions were not run.' })
+      // The server says so when it ran nothing. Any other failure leaves that open.
+      const refused = error instanceof ApiError && [404, 409].includes(error.status)
+      output = { error: refused ? 'The confirmation was not accepted, so nothing was changed.'
+        : 'The confirmation got no answer. It may or may not have been carried out.' }
+      message = !refused ? 'It is not known whether this was carried out.' : review ? 'Nothing was saved.' : 'The actions were not run.'
     }
     if (generation !== this.#generation) return
-    if (report) {
-      this.#connection?.notify(`${text} Tell the user briefly.`)
+    this.#outcome = message
+    this.#set({ message })
+    this.#deciding--
+    if (report && !this.#limit) {
+      const what = by === 'timeout' ? 'Nobody answered, so the details on screen were confirmed automatically. ' : ''
+      this.#connection?.notify(`${what}Confirmation result: ${JSON.stringify(output)}. Tell the user briefly.`)
       this.#connection?.requestReply()
     }
     this.#refresh()
+    return output
   }
 
   #signedOut() {
@@ -405,6 +594,9 @@ export class ConversationController {
     clearTimeout(this.#confirmTimer)
     clearTimeout(this.#lastWords)
     clearInterval(this.#watch)
+    this.#stopCount()
+    this.#stopClosing()
+    this.#held = undefined
     if (this.#media) stopTracks(this.#media)
     this.#connection?.close()
     this.#closeAudio()
@@ -423,9 +615,10 @@ export class ConversationController {
     this.#endAfterSpeech = undefined
     this.#release()
     const failed = reason === 'connection' || reason === 'error'
+    const unsaved = confirmation?.kind === 'review' ? 'Nothing was saved.' : ''
     this.#set({
-      state: failed ? 'error' : 'ended', confirmation: null,
-      message, settingsLink: reason === 'limit',
+      state: failed ? 'error' : 'ended', confirmation: null, countdown: null,
+      message: [message, unsaved].filter(Boolean).join(' '), settingsLink: reason === 'limit',
     })
     if (!session) return
     // Both at once: a closing page may not live long enough to send one after the other.

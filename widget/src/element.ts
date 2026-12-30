@@ -1,5 +1,6 @@
+import type { Confirmation } from '../../shared/types.ts'
 import { type VoiceApi, voiceApi } from './api.ts'
-import { ConversationController, type Dependencies, type Registration, type View } from './conversation.ts'
+import { ConversationController, type Dependencies, REVIEW_SECONDS, type Registration, type View } from './conversation.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './provider/types.ts'
 import styles from './styles.ts'
 
@@ -62,6 +63,8 @@ export class HomebuddyVoice extends HTMLElement {
   #configured = false
   #loading = false
   #parts?: ReturnType<typeof build>
+  /** The confirmation that the window shows. */
+  #shown?: string
 
   register(options: Registration) {
     if (options?.contract !== CONTRACT_VERSION) {
@@ -151,7 +154,8 @@ export class HomebuddyVoice extends HTMLElement {
     button.dataset.state = view.state
     const message = waiting ? 'Waiting for your confirmation'
       : view.message || (running ? STATUS[view.state as keyof typeof STATUS] : '')
-    text.textContent = message
+    // Writing the same text again could have it announced again, every second of a countdown.
+    if (text.textContent !== message) text.textContent = message
     link.hidden = !view.settingsLink
     link.href = settingsUrl()
     status.hidden = !message
@@ -161,25 +165,58 @@ export class HomebuddyVoice extends HTMLElement {
       open(notice)
     } else close(notice)
 
-    if (view.confirmation) {
-      if (!confirm.open) {
-        parts.confirmTitle.textContent = view.confirmation.title
-        parts.confirmItems.replaceChildren(...view.confirmation.items.map((item) => {
-          const entry = document.createElement('li')
-          entry.textContent = item.text
-          if (item.details) {
-            const details = document.createElement('small')
-            details.textContent = item.details
-            entry.append(details)
-          }
-          return entry
-        }))
-        parts.yes.className = view.confirmation.danger ? 'danger' : 'primary'
-        open(confirm)
-        parts.no.focus()
-      }
-    } else close(confirm)
+    const { confirmation, countdown } = view
+    if (!confirmation) {
+      this.#shown = undefined
+      return close(confirm)
+    }
+    const review = confirmation.kind === 'review'
+    parts.countdown.hidden = !review
+    if (review) parts.countdown.textContent = countdownText(countdown)
+    // A browser may close a modal window by itself; it must not stay away while the time runs.
+    if (this.#shown === confirmation.id && confirm.open) return
+    this.#shown = confirmation.id
+    parts.confirmTitle.textContent = confirmation.title
+    parts.confirmItems.replaceChildren(...confirmation.items.map(listItem))
+    // Screen readers hear once what the visible line counts down.
+    parts.countdownNote.textContent = review
+      ? `Without an answer this is confirmed automatically after ${REVIEW_SECONDS} seconds of silence.` : ''
+    if (review) confirm.setAttribute('aria-describedby', parts.countdownNote.id)
+    else confirm.removeAttribute('aria-describedby')
+    parts.yes.className = confirmation.danger ? 'danger' : 'primary'
+    parts.confirmBody.scrollTop = 0
+    open(confirm)
+    const preselected = review ? parts.yes : parts.no
+    preselected.focus()
   }
+}
+
+/** All texts of a preview come from a product and may hold markup, so they are only ever set as text. */
+function listItem(item: Confirmation['items'][number]) {
+  const entry = document.createElement('li')
+  const add = (tag: string, text: string, parent: Element = entry) => {
+    const element = document.createElement(tag)
+    element.textContent = text
+    parent.append(element)
+  }
+  entry.textContent = item.text
+  if (item.details) add('small', item.details)
+  if (item.fields) {
+    const list = document.createElement('dl')
+    for (const { label, value } of item.fields) {
+      add('dt', label, list)
+      add('dd', value, list)
+    }
+    entry.append(list)
+  }
+  return entry
+}
+
+function countdownText(countdown: View['countdown']) {
+  if (countdown === 'saving') return 'Saving…'
+  if (countdown === 'manual') return 'Press Confirm or Cancel'
+  if (typeof countdown !== 'number') return 'Waiting for you to finish'
+  return `Confirms automatically in ${countdown} s`
 }
 
 /** Names everyone who receives something of the conversation. */
@@ -210,7 +247,9 @@ function build(root: ShadowRoot, controller: ConversationController) {
       <div class="actions"><button type="button" class="secondary">Not now</button><button type="button" class="primary">Agree and start</button></div>
     </dialog>
     <dialog class="confirm" aria-labelledby="confirm-title">
-      <h2 id="confirm-title"></h2><ul></ul>
+      <h2 id="confirm-title"></h2>
+      <div class="body" tabindex="0" role="group" aria-labelledby="confirm-title"><ul></ul></div>
+      <p class="countdown" aria-hidden="true"></p><p class="hidden-text" id="confirm-countdown-note"></p>
       <div class="actions"><button type="button" class="secondary">Cancel</button><button type="button">Confirm</button></div>
     </dialog>`
   const find = <T extends Element>(selector: string) => root.querySelector(selector) as unknown as T
@@ -226,6 +265,9 @@ function build(root: ShadowRoot, controller: ConversationController) {
     confirm,
     confirmTitle: find<HTMLHeadingElement>('#confirm-title'),
     confirmItems: find<HTMLUListElement>('.confirm ul'),
+    confirmBody: find<HTMLDivElement>('.confirm .body'),
+    countdown: find<HTMLParagraphElement>('.countdown'),
+    countdownNote: find<HTMLParagraphElement>('#confirm-countdown-note'),
     no: find<HTMLButtonElement>('.confirm .secondary'),
     yes: find<HTMLButtonElement>('.confirm .actions button:last-child'),
   }

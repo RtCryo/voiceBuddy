@@ -44,7 +44,7 @@ describe('opening a session', () => {
     expect(opened[0]!.tools.map((tool) => tool.name)).toEqual([
       'show_calendar', 'calendarbuddy__get_context', 'calendarbuddy__find_appointments',
       'calendarbuddy__create_appointment', 'calendarbuddy__delete_appointments',
-      'open_product', 'end_conversation', 'cancel_actions',
+      'open_product', 'end_conversation', 'confirm_actions', 'cancel_actions',
     ])
     expect(opened[0]!.instructions).toContain('2026-12-27')
     expect(opened[0]!.safetyId).not.toContain('account-1')

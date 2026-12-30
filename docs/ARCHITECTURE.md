@@ -94,7 +94,32 @@ forgets a conversation at its end or after one minute without sound.
 2. `POST /voice/api/sessions` loads the current product's tools and context over MCP and opens the
    provider session with the user's settings.
 3. The provider asks for tool calls; the widget posts them; voiceBuddy calls the product with the
-   user's token. Tools that delete or widely change declare a preview tool: voiceBuddy calls the
-   preview, holds the bound arguments, and runs the real tool only when the user presses Confirm.
+   user's token. A tool that declares a preview tool waits for the user: voiceBuddy calls the
+   preview, holds the bound arguments, and runs the real tool after a confirmation.
 4. The widget reports token usage after each response and the end of the conversation. For Claude,
    voiceBuddy records the usage itself.
+
+## Confirmations
+
+| Kind | Declared by | Runs after | Discarded |
+|---|---|---|---|
+| `critical` | a preview | a press on Confirm | after 60 seconds, or with the conversation |
+| `review` | a preview and `homebuddy/confirmation-kind: "review"`, no destructive hint | a press, a spoken agreement, or 15 seconds of silence | with the conversation, at the latest one minute after its maximum duration |
+
+`POST /voice/api/sessions/{id}/confirmations/{confirmationId}` takes `confirm` and `by` (`button`, `speech`,
+`timeout`; missing means `button`). The server answers 409 to `speech` and `timeout` for a critical
+confirmation and keeps it pending, confirms nothing after the conversation has ended, and runs the bound
+arguments once. It cannot verify a press or speech; it trusts the user's browser.
+
+The rest is in the widget ([conversation.ts](../widget/src/conversation.ts)):
+
+- The model confirms with the tool `confirm_actions`, which the widget runs itself. It accepts it only for a
+  review, and only if words of the user that began after the window opened have become a turn.
+- The time of a review runs while nobody speaks and nothing runs. When it is over, the widget waits until all
+  sound recorded so far has been examined. With OpenAI, which reports no such progress, it gives the report
+  of a beginning one more second and waits while the connection is down.
+- While a review is open, the [dialogue](../widget/src/speech/dialogue.ts) accepts a single word and a
+  refusal, also beside the assistant's voice, but nothing the assistant has just said.
+- An end that the user asks for, and the end at the daily limit, wait for the review. After the limit no
+  answer is requested; if the user says something then, only a press stores the record.
+

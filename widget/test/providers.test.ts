@@ -7,7 +7,7 @@ import type { ConnectionEvents, ProviderConnection } from '../src/provider/types
 import { fakeAudio, fakeMicrophone } from './support.ts'
 
 const events = () => ({
-  state: vi.fn(), userSpeaking: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
+  state: vi.fn(), userSpeaking: vi.fn(), said: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
 }) satisfies ConnectionEvents
 
 function fakePeer() {
@@ -31,7 +31,7 @@ const media = { getAudioTracks: () => [{}], getTracks: () => [] } as unknown as 
 describe.each<[string, (events: ConnectionEvents) => ProviderConnection, Connection]>([
   ['openai', (handlers) => openAiConnection(handlers, () => fakePeer().peer as never), { type: 'webrtc-sdp', sdp: 'v=0 answer' }],
   ['claude', (handlers) => claudeConnection(handlers, {
-    language: 'de-DE', audio: fakeAudio().context, turn: vi.fn(), hear: vi.fn(async (examined) => ({ examined, open: false, texts: [] })), speak: vi.fn(),
+    language: 'de-DE', audio: fakeAudio().context, awaitingAnswer: () => false, turn: vi.fn(), hear: vi.fn(async (examined) => ({ examined, open: false, texts: [] })), speak: vi.fn(),
   }, () => fakeMicrophone().open), { type: 'text-turns' }],
   ['simulated', simulatedConnection, { type: 'simulated-token', token: 't' }],
 ])('browser contract: %s', (_name, create, connection) => {
@@ -107,5 +107,55 @@ describe('OpenAI connection', () => {
     const test = await connected()
     test.channel.onclose!()
     expect(test.handlers.error).toHaveBeenCalledWith('connection-lost')
+  })
+})
+
+describe('OpenAI connection and a review', () => {
+  async function connected() {
+    vi.stubGlobal('Audio', class { autoplay = false; srcObject = null })
+    const fake = fakePeer()
+    const handlers = events()
+    const provider = openAiConnection(handlers, () => fake.peer as never)
+    await provider.connect(media, async () => ({ type: 'webrtc-sdp', sdp: 'v=0 answer' }))
+    return { ...fake, handlers, provider }
+  }
+  const call = (name: string) => ({ type: 'function_call', call_id: name, name, arguments: '{}' })
+
+  it('counts the user as speaking from the first sound until the answer is there', async () => {
+    const test = await connected()
+    test.receive({ type: 'input_audio_buffer.speech_started' })
+    expect(test.handlers.userSpeaking).toHaveBeenLastCalledWith(true)
+    test.receive({ type: 'input_audio_buffer.speech_stopped' })
+    expect(test.handlers.userSpeaking).toHaveBeenLastCalledWith(true)
+    expect(test.handlers.said).not.toHaveBeenCalled()
+    test.receive({ type: 'input_audio_buffer.committed' })
+    expect(test.handlers.said).toHaveBeenCalledExactlyOnceWith(expect.any(Number))
+    test.receive({ type: 'response.created' })
+    test.receive({ type: 'response.done', response: { status: 'completed', output: [] } })
+    expect(test.handlers.userSpeaking).toHaveBeenLastCalledWith(false)
+    test.provider.requestReply()
+    expect(test.handlers.userSpeaking).toHaveBeenLastCalledWith(true)
+  })
+
+  it('drops an agreement that the user has spoken over, and no other call', async () => {
+    const test = await connected()
+    test.receive({ type: 'response.done', response: { status: 'cancelled', output: [call('confirm_actions'), call('cancel_actions')] } })
+    expect(test.handlers.toolCalls).toHaveBeenLastCalledWith([expect.objectContaining({ name: 'cancel_actions' })])
+    test.receive({ type: 'response.done', response: { status: 'completed', output: [call('confirm_actions')] } })
+    expect(test.handlers.toolCalls).toHaveBeenLastCalledWith([expect.objectContaining({ name: 'confirm_actions' })])
+  })
+
+  it('gives a report of speech a moment to arrive, and waits without a connection', async () => {
+    vi.useFakeTimers()
+    const test = await connected()
+    const examined = vi.fn()
+    test.peer.connectionState = 'disconnected'
+    void test.provider.examined!().then(examined)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(examined).not.toHaveBeenCalled()
+    test.peer.connectionState = 'connected'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(examined).toHaveBeenCalled()
+    vi.useRealTimers()
   })
 })

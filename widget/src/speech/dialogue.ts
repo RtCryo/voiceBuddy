@@ -3,11 +3,13 @@
 import type { FailureCode } from '../../../shared/types.ts'
 import type { Recognizer, Result } from './recognizer.ts'
 import type { Speaker } from './speaker.ts'
-import { isStopWord, news, repeats, withoutLateEcho, wordsOf } from './text.ts'
+import { alike, isStopWord, news, repeats, withoutLateEcho, wordsOf } from './text.ts'
 
 export type DialogueEvents = {
   /** The user has finished. `interrupted` is the sentence of the assistant that was cut off. */
-  turn(words: string, interrupted?: string): void
+  turn(words: string, startedAt: number, interrupted?: string): void
+  /** Whether an answer to a review is awaited. Then a single word counts, however short. */
+  awaiting(): boolean
   /** An answer is being fetched or its actions are running. */
   busy(): boolean
   /** The user stopped the assistant; a turn may follow. */
@@ -22,6 +24,9 @@ export type DialogueEvents = {
 const ECHO_TAIL_MS = 500
 /** Short answers that would otherwise count for nothing beside the assistant's voice. */
 const REPLIES = new Set(['да', 'нет', 'так', 'ні', 'ja', 'nein', 'yes', 'no', 'oui', 'non'])
+
+/** A refusal can store nothing, so it is heard also where an agreement would not be. */
+const REFUSALS = new Set(['нет', 'не', 'ні', 'no', 'not', 'nein', 'nicht', 'non'])
 
 export class Dialogue {
   readonly #events: DialogueEvents
@@ -61,13 +66,14 @@ export class Dialogue {
 
   #result(result: Result) {
     if (!this.#active) return
-    const words = this.#withoutAssistant(result)
+    const reply = this.#reply(result)
+    const words = reply ?? this.#withoutAssistant(result)
     if (!words) return
     const list = wordsOf(words)
     const onlyStop = list.every((word) => isStopWord(word, result.nearby))
     if (this.#speaker.answering || this.#events.busy()) {
       // Noise must not stop an answer, whether it is being spoken or still awaited.
-      if (list.length < 2 && !onlyStop) return
+      if (!reply && list.length < 2 && !onlyStop) return
       this.#stoppedBy = result.phrase
       this.#interruptedSentence = this.#speaker.sentence ?? this.#interruptedSentence
       this.#speaker.silence()
@@ -78,7 +84,27 @@ export class Dialogue {
     if (onlyStop && (this.#stoppedBy === result.phrase || this.#interruptedSentence || this.#speaker.heardSince(result.startedAt))) return
     const interrupted = this.#interruptedSentence
     this.#interruptedSentence = undefined
-    this.#events.turn(words, interrupted)
+    this.#events.turn(words, result.startedAt, interrupted)
+  }
+
+  /**
+   * A short answer to an open review: a single word, or a refusal. The word is the whole phrase, or the only
+   * word of a phrase spoken nearby that is not the assistant's. Nothing that the assistant has just said
+   * counts, so that its own voice cannot agree to anything. Returns `''` for that, and nothing where the
+   * usual rules decide.
+   */
+  #reply({ text, startedAt, nearby, echo, final }: Result): string | undefined {
+    if (!final || !this.#events.awaiting()) return
+    const spoken = wordsOf(this.#speaker.heardSince(startedAt - ECHO_TAIL_MS))
+    if (echo && spoken.length) return
+    const words = wordsOf(text)
+    const foreign = words.filter((word) => !spoken.some((own) => alike(word, own)))
+    if (words.length === 1 && !foreign.length) return ''
+    // "No, leave it" has too few words of its own for the usual rules, and time would store the record.
+    if ((nearby || foreign.length === words.length) && foreign.some((word) => REFUSALS.has(word)))
+      return foreign.length === words.length ? text : foreign.join(' ')
+    if (foreign.length !== 1 || (words.length > 1 && !nearby) || isStopWord(foreign[0]!, nearby)) return
+    return words.length === 1 ? text : foreign[0]
   }
 
   /** The words of the user in a text that may also contain those of the loudspeaker. */
