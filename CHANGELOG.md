@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/RtCryo/voiceBuddy/compare/v3.0.0...v3.1.0) (2026-12-30)
+
+
+### Features
+
+* **widget:** ask again after an unclear answer instead of storing ([#22](https://github.com/RtCryo/voiceBuddy/issues/22)) ([a28df7f](https://github.com/RtCryo/voiceBuddy/commit/a28df7fa2a4eb350f5466bdc9462add9b9a7fa21))
+
 ## [3.0.0](https://github.com/RtCryo/voiceBuddy/compare/v2.1.0...v3.0.0) (2026-12-30)
 
 
