@@ -322,7 +322,7 @@ export function claudeProvider(options: ClaudeOptions = {}): ProviderAdapter {
     id: 'claude',
     name: 'Claude (Anthropic)',
     connectionType: 'text-turns',
-    speech: 'browser',
+    speech: 'service',
     credential: {
       name: 'subscription token',
       instruction: 'Run "claude setup-token" on a computer with Claude Code, approve it in the browser, and paste the token here. '

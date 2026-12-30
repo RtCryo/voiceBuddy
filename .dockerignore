@@ -9,4 +9,4 @@ openspec
 spike
 docs
 *.sqlite*
-asr
+speech

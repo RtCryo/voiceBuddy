@@ -26,13 +26,19 @@ export class RequestError extends Error {
   }
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request(method: string, path: string, body?: unknown, signal?: AbortSignal) {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const bearer = token.get()
   if (bearer) headers.Authorization = `Bearer ${bearer}`
-  const response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+  const response = await fetch(path, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) })
+  if (response.ok) return response
   const json = await response.json().catch(() => ({}))
-  if (!response.ok) throw new RequestError(response.status, json.message ?? 'Something went wrong. Try again.', json.fieldErrors)
-  return json as T
+  throw new RequestError(response.status, json.message ?? 'Something went wrong. Try again.', json.fieldErrors)
 }
+
+export const api = async <T>(method: string, path: string, body?: unknown) =>
+  await (await request(method, path, body)).json().catch(() => ({})) as T
+
+export const requestSound = async (path: string, body: unknown, signal: AbortSignal) =>
+  (await request('POST', path, body, signal)).arrayBuffer()

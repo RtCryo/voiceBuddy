@@ -1,3 +1,4 @@
+import type { Heard } from '../../shared/speech.ts'
 import type {
   ConfirmResponse, FailureCode, SessionRequest, SessionResponse, ToolCall, ToolCallsResponse, TurnEvent, TurnInput, Usage, VoiceConfig,
 } from '../../shared/types.ts'
@@ -32,13 +33,14 @@ async function* turnEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<Tur
 
 /** The voice API on the product's own origin. The token goes nowhere else. */
 export function voiceApi(getToken: () => string | null | undefined, send: typeof fetch = (...args) => fetch(...args)) {
-  async function request(path: string, body?: object, options: RequestInit = {}): Promise<Response> {
+  async function request(path: string, body?: object | Uint8Array<ArrayBuffer>, options: RequestInit = {}): Promise<Response> {
     const token = getToken()
     if (!token) throw new ApiError(401, 'unauthorized', 'Sign in again.')
+    const sound = body instanceof Uint8Array
     const response = await send(`/voice/api${path}`, {
       method: body ? 'POST' : 'GET',
-      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': sound ? 'application/octet-stream' : 'application/json' } : {}) },
+      body: sound ? body : body && JSON.stringify(body),
       ...options,
     })
     if (response.ok) return response
@@ -59,6 +61,12 @@ export function voiceApi(getToken: () => string | null | undefined, send: typeof
       call<object>(`/sessions/${session}/end`, { durationSeconds, reason, code }, { keepalive: true }),
     turn: async (session: string, input: TurnInput[], signal: AbortSignal) =>
       turnEvents((await request(`/sessions/${session}/turns`, { input }, { signal })).body!),
+    /** Sends a piece of the user's sound. Here an unreadable answer is a failure. */
+    hear: async (session: string, piece: number, sound: Uint8Array<ArrayBuffer>, signal: AbortSignal) =>
+      await (await request(`/sessions/${session}/audio?piece=${piece}`, sound, { signal })).json() as Heard,
+    /** The sound of a sentence, as it is made. */
+    speak: async (session: string, text: string, signal: AbortSignal) =>
+      (await request(`/sessions/${session}/speech`, { text }, { signal })).body!,
   }
 }
 

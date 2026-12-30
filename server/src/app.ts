@@ -1,11 +1,15 @@
 import { existsSync } from 'node:fs'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest, LogController } from 'fastify'
+import { knowsLanguage, MAX_PIECE_BYTES, MAX_SENTENCE } from '../../shared/speech.ts'
 import {
   FAILURE_CODES, type FailureCode, type PageAction, type SessionRequest, type SettingsView, type ToolCall, type TurnEvent, type TurnInput,
   type Usage, type VoiceConfig,
 } from '../../shared/types.ts'
+import { primaryLanguage } from '../../shared/voices.ts'
 import type { Account, Verify } from './auth.ts'
 import { type Conversation, Conversations, RESERVED_TOOLS } from './conversations.ts'
 import type { Database } from './db.ts'
@@ -14,7 +18,8 @@ import type { Metrics } from './metrics.ts'
 import { instructions } from './providers/instructions.ts'
 import { ProviderError } from './providers/types.ts'
 import type { SecretBox } from './secrets.ts'
-import { active, SettingsError, SettingsStore, VersionConflict } from './settings.ts'
+import { active, checkTemperature, checkVoice, SettingsError, SettingsStore, VersionConflict } from './settings.ts'
+import { isPiece, SAMPLES, SpeechError, type SpeechService } from './speech.ts'
 import { span, traceId } from './tracing.ts'
 import { parseUsage, UsageStore } from './usage.ts'
 import type { ProviderAdapter } from './providers/types.ts'
@@ -25,13 +30,15 @@ export type Dependencies = {
   verify: Verify
   providers: ProviderAdapter[]
   products: Products
+  speech: SpeechService
   metrics: Metrics
   authUrl: string
   now?: () => Date
   log?: boolean
-  staticDirs?: { web?: string; widget?: string; asr?: string }
+  staticDirs?: { web?: string; widget?: string }
 }
 
+const AUDIO_ROUTE = '/voice/api/sessions/:id/audio'
 const END_REASONS = ['button', 'requested', 'silence', 'duration', 'hidden', 'signed_out', 'limit', 'connection', 'error']
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/
 const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/
@@ -64,7 +71,7 @@ function turnInput(value: unknown): TurnInput[] | null {
 }
 
 export function buildApp(dependencies: Dependencies) {
-  const { db, box, verify, providers, products, metrics } = dependencies
+  const { db, box, verify, providers, products, speech, metrics } = dependencies
   const settings = new SettingsStore(db, box, providers)
   const usage = new UsageStore(db, dependencies.now)
   const conversations = new Conversations(products, metrics, (name) => settings.productEnabled(name),
@@ -80,7 +87,9 @@ export function buildApp(dependencies: Dependencies) {
   const traces = new WeakMap<FastifyRequest, string>()
   app.addHook('onResponse', async (request, reply) => {
     const route = request.routeOptions.url
-    if (route && route !== '/healthz') request.log.info({
+    // Sound arrives seven times a second.
+    const usual = route === '/healthz' || (route === AUDIO_ROUTE && reply.statusCode < 400)
+    if (route && !usual) request.log.info({
       method: request.method, route, status: reply.statusCode, trace: traces.get(request),
     }, 'request')
   })
@@ -92,10 +101,14 @@ export function buildApp(dependencies: Dependencies) {
       return reply.code(409).send({ code: 'conflict', message: 'Someone else changed the settings. Reload and try again.' })
     if (error instanceof ProductUnauthorized)
       return reply.code(401).send({ code: 'unauthorized', message: 'Sign in again.' })
+    if (error instanceof SpeechError)
+      return reply.code(error.code === 'speech-unavailable' ? 503 : 502).send({ code: error.code, message: error.message })
     const status = (error as { statusCode?: number }).statusCode ?? 500
     if (status >= 500) request.log.error({ trace: traceId(), error: (error as Error).name }, 'request failed')
     return reply.code(status).send({ message: status < 500 ? (error as Error).message : 'Something went wrong.' })
   })
+
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => done(null, body))
 
   /** Wraps a handler that needs a homeBuddy token with the audience voicebuddy. */
   const signedIn = (handler: (request: FastifyRequest, reply: FastifyReply, account: Account, token: string) => unknown) =>
@@ -125,16 +138,16 @@ export function buildApp(dependencies: Dependencies) {
   app.get('/voice/api/config', signedIn(async (): Promise<VoiceConfig> => {
     const current = settings.get()
     const { provider } = active(current, providers)
+    const kind = settings.provider(provider)?.speech ?? 'provider'
     return {
       enabled: current.enabled,
       configured: settings.key(provider) !== null,
       limitReached: usage.limitReached(current.timeZone, current.dailyLimitUsd),
       provider,
       providerName: settings.provider(provider)?.name ?? provider,
-      speech: settings.provider(provider)?.speech ?? 'provider',
-      recognition: current.mode === 'composed' ? current.composed.recognition : 'browser',
+      speech: kind,
+      speechReady: kind === 'provider' || await speech.ready(),
       language: current.language,
-      browserVoices: current.browserVoices,
       silenceTimeoutSeconds: current.silenceTimeoutSeconds,
       maxDurationSeconds: current.maxDurationSeconds,
     }
@@ -153,14 +166,19 @@ export function buildApp(dependencies: Dependencies) {
     if (!provider || !key) return refuse('not_configured', 'Voice control is not set up yet.')
     if (usage.limitReached(current.timeZone, current.dailyLimitUsd))
       return refuse('limit_reached', 'The daily spending limit is used up.')
+    // The speech service hears and speaks in one language, so the answer uses the same one.
+    const language = current.language === 'auto' && input.offer.type === 'text-turns' ? input.offer.language : current.language
+    const spoken = primaryLanguage(language)
+    if (provider.speech === 'service') {
+      if (!knowsLanguage(spoken)) return refuse('language', 'homeBuddy cannot recognize and speak this language.')
+      if (!await speech.ready()) throw new SpeechError('speech-unavailable')
+    }
 
     const conversation = await conversations.prepare({
       account: account.id, product: input.product, provider: provider.id, model: choice.model,
       pageActions: input.pageActions ?? [],
     }, token)
     const started = performance.now()
-    // The browser recognizes one language, so the answer uses the same one.
-    const language = current.language === 'auto' && input.offer.type === 'text-turns' ? input.offer.language : current.language
     let connection
     try {
       const config = {
@@ -177,7 +195,9 @@ export function buildApp(dependencies: Dependencies) {
       connection = await provider.openSession(config, input.offer, key)
       const text = provider.openConversation?.(config, key)
       // One minute more than the longest conversation, for pages that disappear without a word.
-      if (text) conversations.keepText(conversation, text, current.maxDurationSeconds + 60)
+      if (text) conversations.keepText(conversation, text, speech.open(conversation.id, {
+        language: spoken, voice: current.pokkaVoices[spoken]!, temperature: current.speechTemperature,
+      }), current.maxDurationSeconds + 60)
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error
       metrics.providerErrors.inc({ provider: provider.id })
@@ -211,6 +231,57 @@ export function buildApp(dependencies: Dependencies) {
     if (typeof confirm !== 'boolean') return reply.code(400).send({ message: 'Invalid confirmation.' })
     const result = await conversations.confirm(conversation, params(request).confirmation!, confirm, token)
     return result ?? notFound(reply)
+  }))
+
+  // Sound of the composed mode. Seven requests a second leave no trace of their own.
+  app.post(AUDIO_ROUTE, { bodyLimit: MAX_PIECE_BYTES }, async (request, reply) => {
+    const account = await verify(request.headers.authorization)
+    if (!account) return reply.code(401).send({ code: 'unauthorized', message: 'Sign in again.' })
+    const session = conversations.get(params(request).id!, account.id)?.speech
+    if (!session) return notFound(reply)
+    const piece = Number((request.query as Record<string, unknown>).piece)
+    if (!isPiece(request.body) || !Number.isInteger(piece) || piece < 1 || piece > 1_000_000)
+      return reply.code(400).send({ message: 'Invalid sound.' })
+    if (!session.allows(request.body.length)) return reply.code(429).send({ message: 'Too much sound at once.' })
+    return session.hear(piece, request.body)
+  })
+
+  /** Passes the sound on as it is made. A closed request stops the work on it. */
+  async function sendSound(request: FastifyRequest, reply: FastifyReply, speak: (signal: AbortSignal) => AsyncGenerator<Uint8Array> | null) {
+    const controller = new AbortController()
+    const gone = () => { if (!reply.raw.writableFinished) controller.abort() }
+    reply.raw.on('close', gone)
+    try {
+      const sound = speak(controller.signal)
+      if (!sound) return reply.code(429).send({ code: 'busy', message: 'Something else is being spoken.' })
+      // Until the first sound a failure can still be told.
+      const first = await sound.next()
+      reply.hijack()
+      reply.raw.writeHead(200, {
+        'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no',
+      })
+      const rest = async function* () {
+        if (!first.done) yield first.value
+        yield* sound
+      }
+      // A failure from here on breaks the connection, which tells it to the widget.
+      await pipeline(Readable.from(rest(), { objectMode: false }), reply.raw)
+    } catch (error) {
+      if (!reply.sent) throw error
+      if (!controller.signal.aborted) request.log.warn({ trace: traceId(), error: (error as Error).name }, 'speech failed')
+      reply.raw.destroy()
+    } finally {
+      reply.raw.off('close', gone)
+    }
+  }
+
+  app.post('/voice/api/sessions/:id/speech', inConversation(async (request, reply, conversation) => {
+    const session = conversation.speech
+    if (!session) return notFound(reply)
+    const { text } = body(request)
+    if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_SENTENCE)
+      return reply.code(400).send({ message: 'Invalid sentence.' })
+    return sendSound(request, reply, (signal) => session.speak(text, signal))
   }))
 
   const limitReached = () => {
@@ -326,6 +397,7 @@ export function buildApp(dependencies: Dependencies) {
     products: await Promise.all([...products.urls.keys()].map(async (name) => ({
       name, enabled: settings.productEnabled(name), reachable: await products.reachable(name),
     }))),
+    speechReady: await speech.ready(),
   })
 
   app.get('/api/settings', signedIn(view))
@@ -371,6 +443,21 @@ export function buildApp(dependencies: Dependencies) {
       return { ok: false, message: error.message }
     }
   }))
+  // Speaks a fixed text with the voice that the page shows, which may not be saved yet.
+  const sampling = new Set<string>()
+  app.post('/api/settings/speech-sample', signedIn(async (request, reply, account) => {
+    const { language: asked, voice: chosen, temperature: wanted } = body(request)
+    const language = String(asked)
+    const voice = checkVoice(language, chosen)
+    const temperature = checkTemperature(wanted)
+    if (sampling.has(account.id)) return reply.code(429).send({ code: 'busy', message: 'A sample is already being played.' })
+    sampling.add(account.id)
+    try {
+      return await sendSound(request, reply, (signal) => speech.speak(SAMPLES[language]!, { language, voice, temperature }, signal))
+    } finally {
+      sampling.delete(account.id)
+    }
+  }))
   app.get('/api/usage', signedIn(async () => {
     const current = settings.get()
     return usage.view(current.timeZone, current.dailyLimitUsd)
@@ -397,16 +484,6 @@ export function buildApp(dependencies: Dependencies) {
   })
 
   const directory = (url: string | undefined) => url && existsSync(url) ? url : undefined
-  const asr = directory(dependencies.staticDirs?.asr)
-  // The path holds the version, so a file never changes. Without the header, a product's nginx would
-  // buffer tens of megabytes for a slow device.
-  if (asr) app.register(fastifyStatic, {
-    root: asr, prefix: '/voice/asr/', index: false, decorateReply: false, cacheControl: false,
-    setHeaders: (response) => {
-      response.header('Cache-Control', 'public, max-age=31536000, immutable')
-      response.header('X-Accel-Buffering', 'no')
-    },
-  })
   const widget = directory(dependencies.staticDirs?.widget)
   const web = directory(dependencies.staticDirs?.web)
   if (widget) app.register(fastifyStatic, { root: widget, prefix: '/voice/', index: false })
@@ -418,5 +495,4 @@ export function buildApp(dependencies: Dependencies) {
 export const staticDirs = () => ({
   web: fileURLToPath(new URL('../../web/dist', import.meta.url)),
   widget: fileURLToPath(new URL('../../widget/dist', import.meta.url)),
-  asr: fileURLToPath(new URL('../../asr', import.meta.url)),
 })

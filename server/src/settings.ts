@@ -1,6 +1,5 @@
-import { ASR_LANGUAGES } from '../../shared/asr.ts'
+import { DEFAULT_TEMPERATURE, DEFAULT_VOICES, knowsLanguage, MAX_TEMPERATURE, SPEECH_VOICES } from '../../shared/speech.ts'
 import type { ComposedSettings, Mode, Price, RealtimeSettings, Settings } from '../../shared/types.ts'
-import { type BrowserVoices, MAX_LANGUAGES, MAX_VOICES } from '../../shared/voices.ts'
 import type { Database } from './db.ts'
 import type { ProviderAdapter } from './providers/types.ts'
 import type { SecretBox } from './secrets.ts'
@@ -20,6 +19,13 @@ type Values = Omit<Settings, 'version' | 'changedBy' | 'changedAt'>
 /** The fields a version without modes stored. They are still written, so that it keeps working after a rollback. */
 type Legacy = { provider?: string; model?: string; voice?: string }
 
+/**
+ * What the last version without the speech service stored about the browser's recognition and voices. It has
+ * no effect any more and is only written back, so that this version finds it after a rollback.
+ */
+type BrowserSpeech = { browserVoices: unknown; recognition: unknown }
+type Stored = Partial<Values> & Legacy & { browserVoices?: unknown; composed?: ComposedSettings & { recognition?: unknown } }
+
 /** The provider, model, and voice of the mode that is selected. */
 export function active(settings: Pick<Values, 'mode' | 'realtime' | 'composed'>, providers: ProviderAdapter[]) {
   if (settings.mode === 'realtime') return settings.realtime
@@ -29,20 +35,24 @@ export function active(settings: Pick<Values, 'mode' | 'realtime' | 'composed'>,
 
 const PRICE_FIELDS = ['audioIn', 'audioCached', 'audioOut', 'textIn', 'textCached', 'textOut'] as const
 
-/** Checks the form only: which voices exist is known to each browser alone. */
-function browserVoices(input: unknown): BrowserVoices {
-  const fail = (message: string): never => { throw new SettingsError('browserVoices', message) }
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) return fail('Send the voices per language')
-  const languages = Object.entries(input as Record<string, unknown>)
-  if (languages.length > MAX_LANGUAGES) fail(`Choose voices for at most ${MAX_LANGUAGES} languages`)
-  return Object.fromEntries(languages.map(([language, voices]) => {
-    if (!/^[a-z]{2,3}$/.test(language)) fail('Use language codes of two or three letters')
-    if (!Array.isArray(voices) || voices.length > MAX_VOICES) return fail(`Choose at most ${MAX_VOICES} voices per language`)
-    if (!voices.every((voice) => typeof voice === 'string' && voice.length >= 1 && voice.length <= 200))
-      fail('A voice is a text of 1 to 200 characters')
-    if (new Set(voices).size !== voices.length) fail('Name each voice once')
-    return [language, voices as string[]]
-  }))
+/** Throws unless the speech service offers the voice for the language. */
+export function checkVoice(language: string, voice: unknown): string {
+  if (!knowsLanguage(language) || !SPEECH_VOICES[language]!.includes(voice as string))
+    throw new SettingsError('pokkaVoices', 'Unknown voice for this language')
+  return voice as string
+}
+
+export function checkTemperature(value: unknown): number {
+  if (typeof value !== 'number' || !(value >= 0 && value <= MAX_TEMPERATURE))
+    throw new SettingsError('speechTemperature', `Enter a number from 0 to ${MAX_TEMPERATURE}`)
+  return value
+}
+
+/** Languages that are not named keep their voice. */
+function pokkaVoices(input: unknown, current: Values['pokkaVoices']): Values['pokkaVoices'] {
+  if (typeof input !== 'object' || input === null || Array.isArray(input))
+    throw new SettingsError('pokkaVoices', 'Send one voice per language')
+  return { ...current, ...Object.fromEntries(Object.entries(input).map(([language, voice]) => [language, checkVoice(language, voice)])) }
 }
 
 export class SettingsStore {
@@ -62,19 +72,20 @@ export class SettingsStore {
 
   /** The mode of a provider: one with speech of its own is all in one. */
   #modeOf(provider: string): Mode {
-    return this.provider(provider)?.speech === 'browser' ? 'composed' : 'realtime'
+    return this.provider(provider)?.speech === 'service' ? 'composed' : 'realtime'
   }
 
   #defaults(): Values {
     const first = (speech: ProviderAdapter['speech']) => this.providers.find((entry) => entry.speech === speech)
     const own = first('provider')
-    const text = first('browser')
+    const text = first('service')
     return {
       enabled: true,
       mode: this.#modeOf(this.providers[0]!.id),
       realtime: { provider: own?.id ?? '', model: own?.models()[0] ?? '', voice: own?.voices()[0] ?? '' },
-      composed: { recognition: 'browser', assistant: text?.id ?? '', model: text?.models()[0] ?? '', speech: 'browser' },
-      browserVoices: {},
+      composed: { assistant: text?.id ?? '', model: text?.models()[0] ?? '' },
+      pokkaVoices: { ...DEFAULT_VOICES },
+      speechTemperature: DEFAULT_TEMPERATURE,
       language: 'auto',
       silenceTimeoutSeconds: 30,
       maxDurationSeconds: 600,
@@ -86,13 +97,15 @@ export class SettingsStore {
   get(): Settings {
     const row = this.#db.prepare('SELECT version, data, changed_by, changed_at FROM settings WHERE id = 1').get() as
       { version: number; data: string; changed_by: string | null; changed_at: string | null }
-    const { provider, model, voice, ...stored } = JSON.parse(row.data) as Partial<Values> & Legacy
-    const values: Values = { ...this.#defaults(), ...stored }
+    const { provider, model, voice, browserVoices: _, ...stored } = JSON.parse(row.data) as Stored
+    const defaults = this.#defaults()
+    const { assistant, model: assistantModel } = stored.composed ?? defaults.composed
+    const values: Values = { ...defaults, ...stored, composed: { assistant, model: assistantModel } }
     // Stored without modes: the old choice becomes that of its mode.
     if (stored.mode === undefined && provider !== undefined) {
       values.mode = this.#modeOf(provider)
       if (values.mode === 'realtime') values.realtime = { provider, model: model!, voice: voice! }
-      else values.composed = { ...values.composed, assistant: provider, model: model! }
+      else values.composed = { assistant: provider, model: model! }
     }
     return { ...values, version: row.version, changedBy: row.changed_by, changedAt: row.changed_at }
   }
@@ -105,10 +118,21 @@ export class SettingsStore {
     return this.get()
   }
 
+  #browserSpeech(): BrowserSpeech {
+    const { data } = this.#db.prepare('SELECT data FROM settings WHERE id = 1').get() as { data: string }
+    const stored = JSON.parse(data) as Stored
+    return { browserVoices: stored.browserVoices ?? {}, recognition: stored.composed?.recognition ?? 'browser' }
+  }
+
   #save(version: unknown, values: Values, changedBy: string) {
+    const { browserVoices, recognition } = this.#browserSpeech()
+    const data = {
+      ...values, ...active(values, this.providers), browserVoices,
+      composed: { ...values.composed, recognition, speech: 'browser' },
+    }
     const result = this.#db.prepare(
       'UPDATE settings SET version = version + 1, data = ?, changed_by = ?, changed_at = ? WHERE id = 1 AND version = ?',
-    ).run(JSON.stringify({ ...values, ...active(values, this.providers) }), changedBy, new Date().toISOString(), Number(version))
+    ).run(JSON.stringify(data), changedBy, new Date().toISOString(), Number(version))
     if (result.changes !== 1) throw new VersionConflict()
   }
 
@@ -136,11 +160,12 @@ export class SettingsStore {
     const realtime = this.#realtime(input.realtime, current.realtime)
     const composed = this.#composed(input.composed, current.composed)
     // A page opened before an update does not know the field and must not delete it.
-    const preferred = input.browserVoices === undefined ? this.get().browserVoices : browserVoices(input.browserVoices)
+    const voices = input.pokkaVoices === undefined ? current.pokkaVoices : pokkaVoices(input.pokkaVoices, current.pokkaVoices)
+    const temperature = input.speechTemperature === undefined ? current.speechTemperature : checkTemperature(input.speechTemperature)
     const language = String(input.language)
     if (language !== 'auto' && !/^[a-z]{2}$/.test(language)) fail('language', 'Choose automatic or a language code')
-    if (mode === 'composed' && composed.recognition === 'tinyasr' && language !== 'auto' && !(language in ASR_LANGUAGES))
-      fail('language', 'TinyASR does not know this language')
+    if (mode === 'composed' && language !== 'auto' && !knowsLanguage(language))
+      fail('language', 'homeBuddy cannot recognize and speak this language. Choose another one for Claude.')
     const limit = input.dailyLimitUsd
     if (typeof limit !== 'number' || !(limit >= 0 && limit <= 1000)) fail('dailyLimitUsd', 'Enter an amount from 0 to 1000')
     const timeZone = String(input.timeZone)
@@ -150,7 +175,8 @@ export class SettingsStore {
       mode,
       realtime,
       composed,
-      browserVoices: preferred,
+      pokkaVoices: voices,
+      speechTemperature: temperature,
       language,
       silenceTimeoutSeconds: whole('silenceTimeoutSeconds', 5, 300),
       maxDurationSeconds: whole('maxDurationSeconds', 30, 3600),
@@ -175,17 +201,14 @@ export class SettingsStore {
 
   /** Checks the choices of the composed mode. Without an assistant they stay as they are. */
   #composed(input: unknown, current: ComposedSettings): ComposedSettings {
-    if (!this.providers.some((entry) => entry.speech === 'browser')) return current
+    if (!this.providers.some((entry) => entry.speech === 'service')) return current
     const fail = (field: string, message: string): never => { throw new SettingsError(field, message) }
     const source = (input ?? {}) as Record<string, unknown>
-    const { recognition, speech } = source
-    if (recognition !== 'browser' && recognition !== 'tinyasr') return fail('recognition', 'Unknown speech recognition')
-    if (speech !== 'browser') fail('speech', 'Unknown voice of the answers')
     const assistant = this.provider(String(source.assistant))
-    if (!assistant || assistant.speech !== 'browser') return fail('assistant', 'Unknown assistant')
+    if (!assistant || assistant.speech !== 'service') return fail('assistant', 'Unknown assistant')
     const model = String(source.model)
     if (!assistant.models().includes(model)) fail('model', 'Unknown model for this provider')
-    return { recognition, assistant: assistant.id, model, speech: 'browser' }
+    return { assistant: assistant.id, model }
   }
 
   prices(provider: ProviderAdapter): Record<string, Price> {

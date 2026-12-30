@@ -7,7 +7,8 @@ import { createMetrics } from '../src/metrics.ts'
 import { ClaudeBridge } from '../src/providers/claude-bridge.ts'
 import { claudeProvider } from '../src/providers/claude.ts'
 import type { TextConversation, TurnOutput } from '../src/providers/types.ts'
-import { calendarTools, fakeProduct, testApp, token } from './support.ts'
+import { SpeechService } from '../src/speech.ts'
+import { calendarTools, fakeProduct, fakeSpeech, testApp, token } from './support.ts'
 
 const command = [process.execPath, fileURLToPath(new URL('./fake-claude.mjs', import.meta.url))]
 const tool = (name: string): ToolDefinition => ({ name, description: name, parameters: { type: 'object' } })
@@ -150,10 +151,11 @@ describe('Claude bridge', () => {
 async function start(options: { log?: Writable } = {}) {
   const calendar = await fakeProduct(calendarTools())
   const metrics = createMetrics()
+  const service = await fakeSpeech()
   const app = await testApp({ calendarbuddy: calendar.url }, {
-    providers: [claudeProvider({ command })], metrics, ...(options.log ? { log: { level: 'trace', stream: options.log } as never } : {}),
+    providers: [claudeProvider({ command })], metrics, speech: new SpeechService(service.url, metrics), ...(options.log ? { log: { level: 'trace', stream: options.log } as never } : {}),
   })
-  cleanups.push(() => app.app.close(), () => calendar.close())
+  cleanups.push(() => app.app.close(), () => calendar.close(), () => service.close())
   await app.request('PUT', '/api/settings/keys/claude', { key: 'sk-ant-oat-hidden' })
   const bearer = await token()
   const session = await app.request('POST', '/voice/api/sessions',
@@ -267,12 +269,14 @@ describe('conversation turns', () => {
       const app = await testApp({}, { providers: [claudeProvider({ command })] })
       cleanups.push(() => app.app.close())
       const close = vi.fn()
+      const silence = vi.fn()
       const conversation = { textTurns: false } as never
-      app.conversations.keepText(conversation, { outstanding: new Set(), respond: null as never, close }, 660)
+      app.conversations.keepText(conversation, { outstanding: new Set(), respond: null as never, close }, { close: silence } as never, 660)
       vi.advanceTimersByTime(659_000)
       expect(close).not.toHaveBeenCalled()
       vi.advanceTimersByTime(1000)
       expect(close).toHaveBeenCalledOnce()
+      expect(silence).toHaveBeenCalledOnce()
       expect((conversation as { text?: unknown }).text).toBeUndefined()
     } finally {
       vi.useRealTimers()
@@ -295,8 +299,8 @@ describe('conversation turns', () => {
 describe('configuration', () => {
   it('tells the widget and the settings page what Claude needs', async () => {
     const app = await start()
-    expect((await app.request('GET', '/voice/api/config')).body).toMatchObject({ provider: 'claude', speech: 'browser', language: 'auto' })
+    expect((await app.request('GET', '/voice/api/config')).body).toMatchObject({ provider: 'claude', speech: 'service', speechReady: true, language: 'auto' })
     const { providers } = (await app.request('GET', '/api/settings')).body
-    expect(providers[0]).toMatchObject({ speech: 'browser', voices: ['device'], credential: { name: 'subscription token' } })
+    expect(providers[0]).toMatchObject({ speech: 'service', voices: ['device'], credential: { name: 'subscription token' } })
   })
 })

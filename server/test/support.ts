@@ -10,6 +10,7 @@ import { createMetrics } from '../src/metrics.ts'
 import type { SessionConfig } from '../src/providers/types.ts'
 import { simulatedProvider } from '../src/providers/simulated.ts'
 import { SecretBox } from '../src/secrets.ts'
+import { SpeechService } from '../src/speech.ts'
 
 const { publicKey, privateKey } = await generateKeyPair('RS256')
 const keys = createLocalJWKSet({ keys: [{ ...await exportJWK(publicKey), kid: 'test', alg: 'RS256' }] })
@@ -83,16 +84,50 @@ export const calendarTools = (): FakeTool[] => [
   },
 ]
 
+/** The speech service, without engines. `state` decides how it answers. */
+export async function fakeSpeech() {
+  const requests: { method: string; url: string; body: Buffer }[] = []
+  const state = {
+    status: 200,
+    heard: { examined: 1, open: false, texts: [] } as object,
+    /** Sentences whose client went away before their end. */
+    cancelled: 0,
+    /** Pieces of sound per sentence. The last one waits for `finish` when it is set. */
+    finish: undefined as Promise<void> | undefined,
+  }
+  const http = createServer(async (request, response) => {
+    const chunks: Buffer[] = []
+    try { for await (const chunk of request) chunks.push(chunk as Buffer) } catch { return }
+    requests.push({ method: request.method!, url: request.url!, body: Buffer.concat(chunks) })
+    if (state.status !== 200) return void response.writeHead(state.status).end('{}')
+    if (request.url !== '/speech') return void response.end(JSON.stringify(request.method === 'POST' ? state.heard : {}))
+    response.on('close', () => { if (!response.writableFinished) state.cancelled++ })
+    response.write(Buffer.from([1, 0]))
+    await state.finish
+    response.end(Buffer.from([2, 0]))
+  })
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
+  return {
+    url: `http://127.0.0.1:${(http.address() as AddressInfo).port}`,
+    requests,
+    state,
+    of: (path: string) => requests.filter((request) => request.url.startsWith(path)),
+    close: () => new Promise((resolve) => { http.close(resolve); http.closeAllConnections() }),
+  }
+}
+
 export async function testApp(products: Record<string, string>, extra: Partial<Dependencies> = {}) {
   const opened: SessionConfig[] = []
   const db = openDatabase(':memory:')
+  const metrics = extra.metrics ?? createMetrics()
   const built = buildApp({
     db,
     box: new SecretBox('a-test-secret-of-enough-length'),
     verify,
     providers: [simulatedProvider(opened)],
     products: new Products(new Map(Object.entries(products)), 500),
-    metrics: createMetrics(),
+    speech: new SpeechService('http://127.0.0.1:1', metrics),
+    metrics,
     authUrl: 'http://127.0.0.1:1',
     ...extra,
   })

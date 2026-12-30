@@ -1,4 +1,4 @@
-// Converts the microphone at the device's rate to 16 kHz mono and passes blocks of 40 ms on.
+// Converts the microphone at the device's rate to 16-bit mono sound at 16 kHz, in blocks of 40 ms.
 // Adapted from the demo page of TinyASR (Apache License 2.0).
 
 declare const sampleRate: number
@@ -37,7 +37,7 @@ export class Resampler extends AudioWorkletProcessor {
     this.#previous = channel[length - 1]!
     this.#previousFiltered = filtered[length - 1]!
     while (this.#out.length >= BLOCK) {
-      const block = Float32Array.from(this.#out.splice(0, BLOCK))
+      const block = Int16Array.from(this.#out.splice(0, BLOCK), (sample) => Math.max(-1, Math.min(1, sample)) * 32767)
       this.port.postMessage(block, [block.buffer])
     }
     return true

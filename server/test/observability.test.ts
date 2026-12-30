@@ -18,13 +18,13 @@ describe('metrics and logs', () => {
       for (let count = 0; count < 2; count++)
         await app.request('POST', `/voice/api/sessions/${body.sessionId}/end`, { durationSeconds: 3, ...report })
     }
-    await end({ reason: 'error', code: 'network' })
+    await end({ reason: 'error', code: 'speech-unavailable' })
     await end({ reason: 'connection', code: 'Dentist at ten' })
     await end({ reason: 'error', code: { text: 'Dentist' } })
-    await end({ reason: 'button', code: 'network' })
+    await end({ reason: 'button', code: 'speech-unavailable' })
     const failed = log.trim().split('\n').map((line) => JSON.parse(line)).filter((line) => line.msg === 'conversation failed')
     expect(failed.map(({ level, product, provider, reason, code }) => ({ level, product, provider, reason, code }))).toEqual([
-      { level: 40, product: 'calendarbuddy', provider: 'simulated', reason: 'error', code: 'network' },
+      { level: 40, product: 'calendarbuddy', provider: 'simulated', reason: 'error', code: 'speech-unavailable' },
       { level: 40, product: 'calendarbuddy', provider: 'simulated', reason: 'connection', code: 'unknown' },
       { level: 40, product: 'calendarbuddy', provider: 'simulated', reason: 'error', code: 'unknown' },
     ])

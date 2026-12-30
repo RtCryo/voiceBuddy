@@ -82,68 +82,40 @@ describe('<homebuddy-voice>', () => {
     expect(view.find('.talk').getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('names the browser\'s speech recognition in the notice for Claude, also after consent to another provider', async () => {
-    const world = fakes()
-    world.api.config.mockResolvedValue({ ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'browser' })
-    const { consent: _, ...deps } = world.deps
-    localStorage.setItem('homebuddy-voice-consent:openai', 'yes')
-    const view = await mount({ ...world, deps } as never)
-    await view.press()
-    expect(view.find('.notice').textContent).toContain('your browser turns your speech into text and may send the audio to its manufacturer')
-    expect(view.find('.notice').textContent).toContain('sent to Claude (Anthropic)')
-    await view.press('.notice .primary')
-    expect(localStorage.getItem('homebuddy-voice-consent:claude')).toBe('yes')
+  it('names the homeBuddy computer for the audio and Claude for the text, after any earlier agreement', async () => {
     localStorage.clear()
-  })
-
-  const composed = { ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'browser' as const }
-
-  /** An element that keeps agreements like the real one. */
-  async function withAgreements(change: Partial<typeof composed>, online = false, ...agreed: string[]) {
-    for (const recipients of agreed) localStorage.setItem(`homebuddy-voice-consent:${recipients}`, 'yes')
+    for (const recipients of ['openai', 'claude', 'claude+tinyasr', 'claude+online-voice']) localStorage.setItem(`homebuddy-voice-consent:${recipients}`, 'yes')
     const world = fakes()
-    world.api.config.mockResolvedValue({ ...composed, ...change })
-    world.deps.speech.online.mockReturnValue(online)
+    world.api.config.mockResolvedValue({ ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'service' })
+    // An element that keeps agreements like the real one.
     const { consent: _, ...deps } = world.deps
     const view = await mount({ ...world, deps } as never)
     await view.press()
-    return { ...view, notice: view.find<HTMLDialogElement>('.notice') }
-  }
-
-  it('says that TinyASR keeps the audio on the device, and how much it loads', async () => {
-    localStorage.clear()
-    const view = await withAgreements({ recognition: 'tinyasr' }, false, 'claude')
-    expect(view.notice.open).toBe(true)
-    expect(view.notice.textContent).toContain('the audio stays here')
-    expect(view.notice.textContent).toMatch(/loads about 3\d MB/)
-    expect(view.notice.textContent).toContain('sent to Claude (Anthropic)')
-    expect(view.notice.textContent).not.toContain('manufacturer')
+    const notice = view.find<HTMLDialogElement>('.notice')
+    expect(notice.open).toBe(true)
+    expect(notice.textContent).toContain('the audio goes to the homeBuddy computer at your home')
+    expect(notice.textContent).toContain('stores none of the audio, and sends it to nobody')
+    expect(notice.textContent).toContain('sent to Claude (Anthropic)')
     expect(await violations(view.element)).toEqual([])
     await view.press('.notice .secondary')
-    expect(view.world.api.openSession).not.toHaveBeenCalled()
+    expect(world.deps.getMedia).not.toHaveBeenCalled()
+    expect(world.api.openSession).not.toHaveBeenCalled()
     await view.press()
-    expect(view.notice.open).toBe(true)
-  })
-
-  it('asks again when the browser takes over the recognition after TinyASR', async () => {
-    localStorage.clear()
-    const view = await withAgreements({ recognition: 'browser' }, false, 'claude+tinyasr')
-    expect(view.notice.open).toBe(true)
-    expect(view.notice.textContent).toContain('may send the audio to its manufacturer')
-  })
-
-  it('keeps an earlier agreement for the same recipients', async () => {
-    localStorage.clear()
-    expect((await withAgreements({}, false, 'claude')).notice.open).toBe(false)
-  })
-
-  it('names the maker of an online voice, and needs a new agreement for it', async () => {
-    localStorage.clear()
-    const view = await withAgreements({}, true, 'claude')
-    expect(view.notice.textContent).toContain('the text of the answers may be sent to its maker')
+    expect(notice.open).toBe(true)
     await view.press('.notice .primary')
-    expect(localStorage.getItem('homebuddy-voice-consent:claude+online-voice')).toBe('yes')
+    expect(localStorage.getItem('homebuddy-voice-consent:claude+homebuddy')).toBe('yes')
+    await view.press()
+    await view.press()
+    expect(notice.open).toBe(false)
     localStorage.clear()
+  })
+
+  it('removes the files of the former recognition on the device', async () => {
+    const remove = vi.fn(async () => true)
+    vi.stubGlobal('caches', { delete: remove })
+    await mount()
+    expect(remove).toHaveBeenCalledWith('homebuddy-voice-asr')
+    vi.unstubAllGlobals()
   })
 
   it('asks in a dialog with Cancel focused and cancels on Escape', async () => {
