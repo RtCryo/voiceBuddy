@@ -424,6 +424,12 @@ describe('text helpers', () => {
   it('split sentences and remove the echo', () => {
     expect(withoutLateEcho('um 11', 'Um 10 oder um 11 Uhr?')).toBe('um 11')
     expect(withoutLateEcho('11 Uhr bitte', 'Um 10 oder um 11 Uhr?')).toBe('bitte')
+    // A short word that lost a letter is still the echo, but an answer is not.
+    expect(withoutLateEcho('Вс ли верно?', 'Всё ли верно?')).toBe('')
+    expect(withoutLateEcho('Да, верно', 'Всё ли верно?')).toBe('Да, верно')
+    expect(withoutLateEcho('Не верно', 'Всё ли верно?')).toBe('Не верно')
+    expect(withoutLateEcho('Ні, вірно', 'Чи вірно?')).toBe('Ні, вірно')
+    expect(withoutLateEcho('No right', 'So right?')).toBe('No right')
     expect(takeSentences('Eins. Zwei! Dr', false)).toEqual({ sentences: ['Eins.', 'Zwei!'], rest: 'Dr' })
     expect(takeSentences('...', true)).toEqual({ sentences: [], rest: '' })
     const long = `Am Montag, ${'dann noch etwas, '.repeat(20)}und Schluss.`

@@ -222,6 +222,16 @@ describe('the assistant’s own voice', () => {
     expect(test.view().confirmation).toEqual(review)
   })
 
+  it('lets time store when only its garbled question comes back', async () => {
+    const test = await open()
+    // Began while the question was heard, and its text came after it.
+    await test.say('Вс ли верно?', { length: 1800 })
+    await pass(20_000)
+    expect(test.stored()).toEqual([['s1', 'rev-1', true, 'timeout']])
+    expect(test.spoken()).toBe(0)
+    expect(test.texts().join()).not.toContain('верно')
+  })
+
   it('does not confirm with the echo of its own second question', async () => {
     const test = await open()
     await test.asked()

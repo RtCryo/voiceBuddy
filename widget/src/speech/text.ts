@@ -150,12 +150,15 @@ export function withoutLateEcho(heard: string, spoken: string) {
   const parts = heard.split(/\s+/).filter(Boolean)
   // The recognition writes "6" or "шесть", which counts beside a longer word that is the same.
   const number = (a: string, b: string) => /\d/.test(a) !== /\d/.test(b)
+  // A short word may lose a letter, "вс" for "все". An answer is never taken for such a word.
+  const garbled = (a: string, b: string) => Math.max(a.length, b.length) <= 3 && Math.min(a.length, b.length) >= 2
+    && distance(a, b) <= 1 && !AGREEMENTS.has(a) && !AGAINST.has(a) && !isStopWord(a, false)
   for (let count = parts.length; count > 0; count--) {
     const start = wordsOf(parts.slice(0, count).join(' '))
     if (!start.length || start.length > own.length) continue
     const end = own.slice(-start.length)
     const sure = start.some((word, index) => word.length >= 4 && alike(word, end[index]!))
-    if (start.every((word, index) => alike(word, end[index]!) || (sure && number(word, end[index]!))))
+    if (start.every((word, index) => alike(word, end[index]!) || (sure && (number(word, end[index]!) || garbled(word, end[index]!)))))
       return parts.slice(count).join(' ')
   }
   return heard
