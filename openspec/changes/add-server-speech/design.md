@@ -52,6 +52,8 @@ Parakeet recognizes whole phrases. The service therefore detects speech, keeps s
 | Phrase ends | after a pause of 1 s, nearby 0.8 s, or after 30 s |
 | Provisional text | every 0.7 s, nearby 0.4 s, from the last 8 s |
 | Nearby voice | 2 frames above 4 times the level of the phrase and above 0.008, after at least 0.5 s of it; the last 0.32 s move to the new phrase |
+| Parts of a long phrase | from 8 s on in a gap of 0.12 s, at the latest after 12 s where the last 2 s were quietest |
+| Loudspeaker around a nearby voice | silent, except within 0.12 s of it |
 | Level of a phrase | 80th percentile of its frames; raised to 0.08, by 0.5 to 25 times |
 
 A shorter pause answers earlier but cuts sentences in two. A model for detecting speech, such as Silero VAD, is not used: it would also take the loudspeaker for speech, so the level is needed in any case.
@@ -61,6 +63,10 @@ The text comes 1.4 to 2.5 s after the last sound, which is too late for everythi
 While the user speaks, the beginning is recognized again and again. This provisional text only serves interruptions. It costs up to 0.5 s of work each time and is left out when the service is busy.
 
 A person near the tablet is 5 to 10 times louder than its loudspeaker in the microphone. When the level suddenly rises to more than four times that of the running phrase, the service ends this phrase and starts another one, marked as spoken nearby, in which the quieter loudspeaker counts as silence. Without this, a short "Стоп" disappears in the assistant's sentence.
+
+The time for a text grows with the length of the phrase, and an answer that the microphone hears is one long phrase: 27 s of it took 4.8 to 6.3 s, longer than the widget waits. A long phrase is therefore recognized in parts while it goes on, and its parts are delivered as one text.
+
+In the phrase of a nearby voice, the loudspeaker between and after the words is silenced before the recognition. Otherwise the few tenths of a second of a "Стоп" get lost among the assistant's words. The phrase that follows a nearby voice at once and is less than a quarter as loud is marked as an echo. After a "Стоп" it holds only the last syllables of the answer, for which the recognition invents words such as "Продолжение следует", so the dialogue ignores it.
 
 Parakeet finds the language itself and cannot be told one. The language of the settings still decides about the voice, the stop words, and the instructions for Claude. It may write a lone "Стоп" as "Stop", so the stop words of all supported languages count in every conversation.
 
@@ -147,3 +153,26 @@ Both engines in one Linux container with the limits of decision 2, beside the ru
 | two hear and two speak without a pause | at most 2.60 s | 0.29 to 0.71 s |
 
 The memory peaked at 1359 MiB, and the service was ready after 26 s with the models on a mounted Windows drive.
+
+### Checks of the implementation
+
+Taken on 2026-12-30 on the homeBuddy computer in the local stack, through Traefik and calendarBuddy's page in Chrome. The microphone was simulated: recorded sentences, a little noise, and the loudspeaker at 6 % of its level. Claude was replaced by a stand-in, because no token was configured.
+
+| What | Result |
+|---|---|
+| All seven voices, each recognized again at normal and at 2 % level | understood in all five languages; first sound 0.10 to 0.25 s, text 1.3 to 1.9 s after the last sound |
+| Ready after the start, memory | 11 s; 0.8 to 1.1 GiB |
+| Phrases of 15 and 27 s, recognized in parts | text 2.1 and 1.8 s after the last sound |
+| A piece of sound there and back | median 50 ms, 95 % within 110 ms |
+| Answer of six sentences with its echo in the microphone | spoken to the end, no turn, no gap over 30 ms between its 70 pieces |
+| Two browsers at once, one of them interrupting | both understood, words not mixed |
+| "Стоп" and "Stopp" of 0.3 s over the loudspeaker | recognized in 11 of 12 cases, in 3 of 12 without silencing the loudspeaker; commands in 12 of 12 with both |
+| "Стоп" in the page, at different moments of the answer | stopped the assistant each time and became no turn |
+| Service stopped before and during a conversation | the message names the reason, the microphone is released, no session or an ended one; works again after the start |
+| 20 s without a word, then a command; 30 s of silence at the end | command complete; ended for silence |
+| Settings page at 360 and 1440 px, by keyboard | usable, nothing cut off; the sample plays and stops |
+| Words of the conversations in logs, metrics, database, and files of the containers | none |
+
+With a game and the image builds of other work on the same computer (processor at 70 to 100 %), the first sound took up to 1.6 s and a phrase two to three times as long; some conversations ended with the message that the computer is too slow.
+
+**Open: Traefik collects the answers.** Its middleware `body-1m` (`buffering`) passes a response on only when it is complete. The first sound of a sample of 6 s came after 2.0 to 2.4 s through the edge and after 0.36 to 0.6 s directly; with a copy of the rules without this middleware it came after 0.30 to 0.49 s. The results above were taken with that copy. The rules belong to the root repository.

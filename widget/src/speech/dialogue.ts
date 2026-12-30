@@ -86,11 +86,11 @@ export class Dialogue {
     const { text, startedAt } = result
     const spoken = this.#speaker.heardSince(startedAt - ECHO_TAIL_MS)
     if (!spoken) return text
+    // What is left of an answer that the user stopped is too short to be recognized well.
+    if (result.echo) return ''
     const speaking = this.#speaker.sentence !== undefined
     if (speaking && repeats(text, spoken)) this.#echoHeard = true
     const during = speaking || this.#speaker.silentSince > startedAt
-    // What is left of an answer that the user stopped is too short to be recognized well.
-    if (during && result.echo) return ''
     if (!during || !(speaking || this.#echoHeard || result.nearby)) return withoutLateEcho(text, spoken)
     const own = new Set(wordsOf(spoken))
     if (!speaking && wordsOf(text).every((word) => REPLIES.has(word) && !own.has(word))) return text

@@ -77,7 +77,20 @@ def hear(name: str, samples: np.ndarray, level: float) -> tuple[str, float]:
     return " ".join(texts), waited
 
 
+def wait_until_ready() -> None:
+    for _ in range(120):
+        try:
+            connection = http.client.HTTPConnection(HOST, PORT, timeout=5)
+            connection.request("GET", "/healthz")
+            connection.getresponse().read()
+            return
+        except OSError:
+            time.sleep(1)
+    sys.exit("The service does not answer.")
+
+
 def main() -> None:
+    wait_until_ready()
     for language, voices in VOICES.items():
         text, wanted = SENTENCES[language]
         for voice in voices:
