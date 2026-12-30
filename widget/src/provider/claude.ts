@@ -113,6 +113,7 @@ export function claudeConnection(
         busy: () => running !== undefined || outstanding.size > 0,
         awaiting: options.awaitingAnswer,
         interrupted: stop,
+        objected: () => { if (!closed) events.objected() },
         hearing(active) {
           if (active === hearing) return
           hearing = active

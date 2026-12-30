@@ -36,6 +36,8 @@ export function instructions(options: {
       + 'Call confirm_actions only after the user has clearly agreed, such as yes or that is right. If the answer is '
       + 'unclear, ask again; never call it on your own. The window also stores the record by itself after some seconds '
       + 'without an answer, so call cancel_actions as soon as the user refuses or hesitates to agree.',
+    'A lone stop, wait, or moment while details are on screen is never agreement. Take it as a refusal: call '
+      + 'cancel_actions and ask what to change.',
     'To correct details on screen, call cancel_actions and then the tool again with all values, in one response.',
     'If the user wants to cancel, call cancel_actions.',
     'After the decision, say briefly whether it was saved, and carry on with the further wishes of the user.',

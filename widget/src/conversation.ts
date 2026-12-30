@@ -113,8 +113,10 @@ export class ConversationController {
   /** Confirmations on their way to the server. */
   #deciding = 0
   #limit = false
-  /** The user has said something about a review that nobody can answer any more. */
+  /** The user may have refused a review without an answer to it, so only a press or a yes stores it. */
   #unanswered = false
+  /** The same, said while a change was under way and its window not there yet. */
+  #objected = false
   /** An end that waits for a review, and afterwards for the closing sentence. */
   #held?: EndReason
   #closing?: { reason: EndReason; spoke: boolean; timer?: ReturnType<typeof setTimeout>; latest: ReturnType<typeof setTimeout> }
@@ -230,6 +232,7 @@ export class ConversationController {
     this.#deciding = 0
     this.#limit = false
     this.#unanswered = false
+    this.#objected = false
     this.#held = undefined
     this.#outcome = ''
     const events: ConnectionEvents = {
@@ -243,6 +246,13 @@ export class ConversationController {
           this.#unanswered = true
           this.#refresh()
         }
+      },
+      objected: () => {
+        if (generation !== this.#generation) return
+        if (this.#view.confirmation?.kind === 'review') {
+          this.#unanswered = true
+          this.#refresh()
+        } else if (this.#working > 0) this.#objected = true
       },
       toolCalls: (calls) => { if (generation === this.#generation) void this.#toolCalls(calls, generation) },
       usage: (usage) => { if (generation === this.#generation) void this.#usage(usage, generation) },
@@ -381,6 +391,7 @@ export class ConversationController {
     let ending = false
     // A response that also cancels does not agree to what it cancels.
     const cancelling = calls.some((call) => call.name === CANCEL_TOOL)
+    if (this.#working === 0) this.#objected = false
     this.#working++
     this.#refresh()
     for (const call of calls) {
@@ -514,7 +525,8 @@ export class ConversationController {
     }
     this.#stopCount()
     this.#openedAt = performance.now()
-    this.#unanswered = false
+    this.#unanswered = review && this.#objected
+    this.#objected = false
     this.#set({ confirmation, countdown: review ? 'waiting' : null })
     clearTimeout(this.#confirmTimer)
     // A review lasts as long as the conversation, so pauses do not use up its time.

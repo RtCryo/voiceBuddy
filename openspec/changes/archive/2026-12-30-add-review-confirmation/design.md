@@ -56,6 +56,14 @@ The widget passes the connection a function that tells whether an answer to a re
 
 The second condition matters most: a rest of the assistant's own sentence that is misheard as "да" must not store anything. An answer during the question is therefore understood only at its end, not from provisional text. A single word that the assistant has just said is dropped altogether. A phrase with a refusal ("нет, отмени", "no, leave it", "cancel it") is also heard if none of its words are the assistant's, or if it was spoken nearby: the usual rules need two words of their own side by side and would drop it, and the countdown would then store what the user refused. A refusal can store nothing. The instructions tell the assistant not to use the words yes or no in its question, because a word it has just said is not taken for an answer.
 
+Some speech makes no turn, or a turn the assistant may only answer with a question, and the countdown would then store what the user may have refused. The dialogue therefore reports it, and time no longer confirms this window: it shows that a press is needed, while a press or a spoken yes still stores, and a spoken no or Cancel discards. This is reported for
+- every lone stop word that survives the echo rules, also one that becomes a turn in silence, and a provisional stop whose final text never comes or is taken for echo;
+- a dropped phrase with a refusal or stop word that the assistant did not just say, or any such word if spoken nearby;
+- a dropped phrase spoken nearby with words of the user's own;
+- a dropped phrase made of the user's words only, one of them longer than two letters, as long as the microphone has not picked up the assistant.
+
+A stop said while the preview is still being fetched counts for the window that then opens. Echo that the rules recognize is not reported. What stays unnoticed: speech that the service turns into no text, and, on a device whose microphone hears the loudspeaker, a remark that is not nearby and has neither a refusal nor a stop word, such as "leave it" over the question. In the all-in-one mode the widget has no words at all; only the instruction to take a lone stop as a refusal protects there.
+
 Outside of a review, the protection against noise and echo stays as it is. The rule was not part of the trial on the tablet, so task 2.7 tries it there. If the loudspeaker produces a "yes" even once, a single word counts only after the assistant has finished speaking.
 
 ### 7. Ending waits for the review

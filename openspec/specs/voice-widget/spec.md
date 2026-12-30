@@ -113,6 +113,8 @@ For a review, the confirmation window SHALL have the initial focus on **Confirm*
 
 When the countdown ends, or the user presses Confirm, the widget SHALL close the window, confirm once, and have the assistant say the result; once the daily limit is reached, the status line alone SHALL show it. When the model calls `confirm_actions`, the widget SHALL confirm a review only if the user has said something that began after the window opened, and SHALL never confirm a critical action this way. While a review is open, a single spoken word, however short, SHALL count as an answer, also while the assistant speaks, and so SHALL a phrase with a refusal whose words are not the assistant's. The assistant's own voice in the microphone, even when misheard, SHALL NOT count as one. After the daily limit is reported, once the user has said something about a review, only a press SHALL confirm it. In the all-in-one mode the widget SHALL confirm by time only while the connection to the provider is up.
 
+In the composed mode time SHALL no longer confirm a review once a lone stop word of the user is recognized while it is open, whether or not it becomes a turn, or once the user's speech about it that may refuse it is dropped. The widget SHALL then show that it waits for a press, and a press or a later spoken yes SHALL still confirm, and a spoken no or **Cancel** SHALL still discard. The window SHALL stay open, and the next window SHALL count down again. The assistant's own voice SHALL NOT have this effect where it can be told apart, and critical actions SHALL NOT be affected. In the all-in-one mode, where the widget has no words, the instructions SHALL tell the assistant to take a lone stop word as a refusal.
+
 #### Scenario: Time runs out
 - **WHEN** 15 seconds pass in silence after the assistant has asked
 - **THEN** the window closes, the action runs once, and the assistant says that it was saved
@@ -148,6 +150,22 @@ When the countdown ends, or the user presses Confirm, the widget SHALL close the
 #### Scenario: Short refusal during the question
 - **WHEN** the user says "нет, отмени" while the assistant is still asking, in the composed mode
 - **THEN** the words reach the assistant, and the countdown does not store the record meanwhile
+
+#### Scenario: Stop during the question
+- **WHEN** the user says only "Стоп" while the assistant is still asking, in the composed mode
+- **THEN** the assistant stops speaking, the window stays open, and nothing is stored by time
+
+#### Scenario: Stop while it says that it saves
+- **WHEN** the countdown has ended and a lone stop word is recognized in the sound that is still being examined
+- **THEN** nothing is stored, and the window waits for a press or an answer
+
+#### Scenario: Stop in the assistant's own words
+- **WHEN** the question contains "Moment" and the microphone picks it up
+- **THEN** the countdown is not held by it
+
+#### Scenario: Short remark that is dropped
+- **WHEN** the user says "leave it" over the question, the usual rules drop it, and the microphone has not picked up the assistant
+- **THEN** nothing is stored by time
 
 #### Scenario: Said after the daily limit
 - **WHEN** the daily limit has been reported and the user says something about the open review

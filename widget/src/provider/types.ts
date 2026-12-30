@@ -8,6 +8,8 @@ export type ConnectionEvents = {
   userSpeaking(active: boolean): void
   /** What the user said has become a turn. `startedAt` is when it began, in the time of `performance.now()`. */
   said(startedAt: number): void
+  /** The user seems to have said a lone "stop", or something about a review that no turn carries. */
+  objected(): void
   /** All tool calls of one response together. */
   toolCalls(calls: ToolCall[]): void
   usage(usage: Usage): void

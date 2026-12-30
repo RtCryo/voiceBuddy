@@ -308,6 +308,92 @@ describe('a spoken agreement', () => {
   })
 })
 
+describe('a lone stop, which no turn carries', () => {
+  const stopped = async () => {
+    const test = setup()
+    await test.open()
+    await pass(3000)
+    test.events().objected()
+    return test
+  }
+
+  it('leaves the window open, and time no longer confirms', async () => {
+    const test = await stopped()
+    expect(test.view()).toMatchObject({ confirmation: review, countdown: 'manual' })
+    test.events().userSpeaking(true)
+    test.events().userSpeaking(false)
+    await pass(120_000)
+    expect(test.view()).toMatchObject({ confirmation: review, countdown: 'manual' })
+    expect(test.api.confirm).not.toHaveBeenCalled()
+  })
+
+  it('still takes a press, a later yes, a no, and Cancel', async () => {
+    for (const [decide, expected] of [
+      [async (test: Awaited<ReturnType<typeof stopped>>) => test.controller.decide(true), ['s1', 'rev-1', true]],
+      [async (test: Awaited<ReturnType<typeof stopped>>) => { await pass(1000); test.says(); await test.calls('confirm_actions') }, ['s1', 'rev-1', true, 'speech']],
+      [async (test: Awaited<ReturnType<typeof stopped>>) => test.calls('cancel_actions'), ['s1', 'rev-1', false, 'speech']],
+      [async (test: Awaited<ReturnType<typeof stopped>>) => test.controller.decide(false), ['s1', 'rev-1', false]],
+    ] as const) {
+      const test = await stopped()
+      await decide(test)
+      expect(test.api.confirm.mock.calls).toEqual([expected])
+    }
+  })
+
+  it('does not carry over to a new window', async () => {
+    const test = await stopped()
+    test.api.toolCalls.mockResolvedValueOnce(answer({ confirmation: { ...review, id: 'rev-2' } }))
+    await test.calls('cancel_actions', ADD)
+    expect(test.view().countdown).toBe(15)
+    await pass(15_000)
+    expect(test.api.confirm).toHaveBeenLastCalledWith('s1', 'rev-2', true, 'timeout')
+  })
+
+  it('counts for a window that opens while it was said', async () => {
+    const test = setup()
+    await test.controller.press()
+    await flush()
+    const preview = Promise.withResolvers<ReturnType<typeof answer>>()
+    test.api.toolCalls.mockReturnValueOnce(preview.promise)
+    await test.calls(ADD)
+    test.events().objected()
+    preview.resolve(answer({ confirmation: review }))
+    await flush()
+    expect(test.view().countdown).toBe('manual')
+    await pass(60_000)
+    expect(test.api.confirm).not.toHaveBeenCalled()
+  })
+
+  it('changes nothing for a critical confirmation', async () => {
+    const test = setup()
+    await test.open(critical)
+    test.events().objected()
+    expect(test.view().countdown).toBeNull()
+    await pass(60_000)
+    expect(test.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'conf-1', false, 'timeout')
+  })
+
+  it.each([
+    ['nothing else', async () => {}],
+    ['an end that was asked for', async (test: ReturnType<typeof setup>) => test.calls('end_conversation')],
+    ['the daily limit', async (test: ReturnType<typeof setup>) => test.events().limit()],
+  ] as const)('still ends at the maximum duration with %s, with nothing saved', async (_name, also) => {
+    const test = await stopped()
+    await also(test)
+    await pass(601_000)
+    expect(test.view()).toMatchObject({ state: 'ended', confirmation: null, message: expect.stringContaining('Nothing was saved.') })
+    expect(test.api.end).toHaveBeenCalledExactlyOnceWith('s1', expect.any(Number), expect.any(String))
+    expect(test.api.confirm.mock.calls.filter((call) => call[2])).toEqual([])
+  })
+
+  it('ends at once after Cancel when the limit was waiting', async () => {
+    const test = await stopped()
+    test.events().limit()
+    await test.controller.decide(false)
+    expect(test.api.end).toHaveBeenCalledWith('s1', expect.any(Number), 'limit')
+  })
+})
+
 describe('an end while a review is open', () => {
   const finished = async (test: ReturnType<typeof setup>) => {
     // The assistant says what became of it.

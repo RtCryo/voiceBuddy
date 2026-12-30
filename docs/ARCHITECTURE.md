@@ -120,6 +120,9 @@ The rest is in the widget ([conversation.ts](../widget/src/conversation.ts)):
   of a beginning one more second and waits while the connection is down.
 - While a review is open, the [dialogue](../widget/src/speech/dialogue.ts) accepts a single word and a
   refusal, also beside the assistant's voice, but nothing the assistant has just said.
+- A lone stop word, and speech that is dropped and may refuse, end the countdown of that window: only a press
+  or a spoken yes stores it then. With OpenAI the widget has no words, so the instructions have the model take
+  a lone stop as a refusal.
 - An end that the user asks for, and the end at the daily limit, wait for the review. After the limit no
   answer is requested; if the user says something then, only a press stores the record.
 

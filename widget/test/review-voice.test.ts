@@ -77,6 +77,36 @@ describe('the last second with the speech service', () => {
     expect(world.api.confirm).not.toHaveBeenCalled()
   })
 
+  it('no longer stores after a lone stop during the question', async () => {
+    const { ear, world, controller } = await open()
+    const began = ear.begins()
+    await pass(300)
+    ear.text('Стоп', began, { final: false })
+    await pass(200)
+    ear.text('Стоп', began)
+    await pass(60_000)
+    expect(controller.view.countdown).toBe('manual')
+    expect(world.api.confirm).not.toHaveBeenCalled()
+  })
+
+  it('stores nothing when a lone stop is recognized while it shows that it saves', async () => {
+    const { ear, world, controller } = await open()
+    await pass(14_000)
+    const answered = Promise.withResolvers<void>()
+    const real = ear.hear.getMockImplementation()!
+    ear.hear.mockImplementationOnce(async (...args) => { await answered.promise; return real(...args) })
+    await pass(1500)
+    expect(controller.view.countdown).toBe('saving')
+    const began = ear.begins()
+    // Its text is in the very answer that the countdown waits for. Nobody speaks, so it is also a turn,
+    // which the assistant here does not answer with a cancellation.
+    ear.text('Стоп', began)
+    answered.resolve()
+    await pass(60_000)
+    expect(world.api.confirm).not.toHaveBeenCalled()
+    expect(controller.view.confirmation).toEqual(review)
+  })
+
   it('waits for sound that is still on its way', async () => {
     const { ear, world } = await open()
     await pass(14_000)

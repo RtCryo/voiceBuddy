@@ -232,5 +232,6 @@ describe('the assistant', () => {
     expect(text).toContain('confirm_actions only after the user has clearly agreed')
     expect(text).toContain('call cancel_actions and then the tool again with all values, in one response')
     expect(text).toContain('A spoken yes does not confirm it')
+    expect(text).toContain('A lone stop, wait, or moment while details are on screen is never agreement')
   })
 })
