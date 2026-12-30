@@ -8,20 +8,16 @@ import select
 import socket
 import sys
 import time
-from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from .hearing import Hearing, RecognitionFailed, TooManyConversations, UnknownConversation
+from .hearing import Hearing, Log, RecognitionFailed, TooManyConversations, UnknownConversation
 from .speaking import Sentence, Speaking, SpeechFailed
 from .voices import MAX_TEMPERATURE, MAX_TEXT, VOICES
 
 MAX_AUDIO_BYTES = 32_000
 MAX_SPEECH_BYTES = 16_000
 AUDIO_PATH = re.compile(r"/audio/([0-9a-zA-Z-]{1,64})")
-
-# operation, outcome, and seconds only: words and sound never reach the log.
-Log = Callable[[str, str, float], None]
 
 
 def parse_sentence(body: bytes) -> Sentence | None:
@@ -82,7 +78,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/healthz":
-            self._json(200, {"status": "ok"})
+            # A service that can no longer recognize or speak must not count as ready.
+            alive = self.server.hearing.alive and self.server.speaking.alive
+            self._json(200 if alive else 503, {"status": "ok" if alive else "failed"})
         else:
             self._json(404, {})
 

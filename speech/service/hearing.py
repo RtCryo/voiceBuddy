@@ -16,6 +16,8 @@ IDLE_SECONDS = 60
 MAX_CONVERSATIONS = 32
 
 Recognize = Callable[[np.ndarray], str]
+# operation, outcome, and seconds only: words and sound never reach the log.
+Log = Callable[[str, str, float], None]
 
 
 class UnknownConversation(Exception):
@@ -56,15 +58,27 @@ class Conversation:
 
 
 class Hearing:
-    def __init__(self, recognize: Recognize, workers: int = WORKERS, clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self,
+        recognize: Recognize,
+        workers: int = WORKERS,
+        clock: Callable[[], float] = time.monotonic,
+        log: Log = lambda *line: None,
+    ):
         self._recognize = recognize
+        self._log = log
         self._clock = clock
         self._conversations: dict[str, Conversation] = {}
         self._changed = threading.Condition()
         self._queue: deque[Conversation] = deque()
         self._idle = workers
-        for _ in range(workers):
-            threading.Thread(target=self._work, daemon=True).start()
+        self._workers = [threading.Thread(target=self._work, daemon=True) for _ in range(workers)]
+        for worker in self._workers:
+            worker.start()
+
+    @property
+    def alive(self) -> bool:
+        return any(worker.is_alive() for worker in self._workers)
 
     def piece(self, name: str, number: int, pcm: bytes) -> dict:
         """Takes one piece of sound. Finding phrases is quick, so the answer never waits for a recognition."""
@@ -164,34 +178,49 @@ class Hearing:
                     self._changed.wait()
                 conversation = self._queue.popleft()
                 self._idle -= 1
-                final = bool(conversation.ended)
-                phrase = conversation.ended[0][0] if final else conversation.finder.current
-                if phrase is None:
-                    sound = None
-                elif final:
-                    sound = phrase.sound() if phrase.has_speech else None
-                else:
-                    phrase.interim_at = len(phrase.frames)
-                    sound = phrase.sound(INTERIM_LAST_FRAMES)
-            text, failed = None, False
-            if final and not phrase.has_speech:
-                # The silence after the last part of a phrase.
-                text = ""
-            elif sound is not None:
-                try:
-                    text = self._recognize(sound).strip()
-                except Exception:
-                    failed = True
-            del sound
-            with self._changed:
-                self._idle += 1
-                conversation.scheduled = False
-                if not conversation.forgotten and phrase is not None and text is not None:
-                    self._finish(conversation, phrase, text, final)
-                conversation.failed |= failed
-                # At the end of the queue: another conversation may be waiting.
-                self._schedule(conversation)
-                del phrase, text
+            failed = True
+            try:
+                self._handle(conversation)
+                failed = False
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            # Also the panic of an engine written in Rust, which is no Exception. No conversation may
+            # end a worker.
+            except BaseException as error:
+                # What it says may quote the sound or the words.
+                self._log("recognition", type(error).__name__, 0)
+            finally:
+                with self._changed:
+                    self._idle += 1
+                    conversation.scheduled = False
+                    conversation.failed |= failed
+                    # At the end of the queue: another conversation may be waiting.
+                    self._schedule(conversation)
+
+    def _handle(self, conversation: Conversation) -> None:
+        """Recognizes the next sound of one conversation. Holds on to nothing of it afterwards."""
+        with self._changed:
+            final = bool(conversation.ended)
+            phrase = conversation.ended[0][0] if final else conversation.finder.current
+            if phrase is None:
+                return
+            if not phrase.has_speech:
+                # Such as the silence after the last part of a phrase. It is completed all the same.
+                sound = None
+            elif final:
+                sound = phrase.sound()
+            else:
+                phrase.interim_at = len(phrase.frames)
+                sound = phrase.sound(INTERIM_LAST_FRAMES)
+        if sound is not None:
+            text = self._recognize(sound).strip()
+        elif final:
+            text = ""
+        else:
+            return
+        with self._changed:
+            if not conversation.forgotten:
+                self._finish(conversation, phrase, text, final)
 
     @staticmethod
     def _finish(conversation: Conversation, phrase: Phrase, text: str, final: bool) -> None:

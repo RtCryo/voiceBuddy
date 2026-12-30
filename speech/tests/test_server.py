@@ -10,7 +10,7 @@ from service.hearing import Hearing
 from service.server import SpeechServer
 from service.speaking import Speaking
 
-from .test_hearing import QUIET, tone
+from .test_hearing import QUIET, Panic, tone
 
 SENTENCE = {"text": "Der Zahnarzt ist um zehn.", "language": "de", "voice": "de", "temperature": 0.3}
 
@@ -26,6 +26,8 @@ class Voice:
     def __call__(self, text, language, voice, temperature):
         if text == "fail":
             raise RuntimeError(text)
+        if text == "panic":
+            raise Panic(text)
         with self.lock:
             self.spoken.append(text)
             self.running += 1
@@ -44,9 +46,11 @@ class Voice:
 class ServerTest(unittest.TestCase):
     def serve(self, voice: Voice, recognize=lambda samples: "Zahnarzt"):
         self.log: list[tuple] = []
-        server = SpeechServer(
-            ("127.0.0.1", 0), Hearing(recognize), Speaking(voice), lambda *line: self.log.append(line)
-        )
+
+        def log(*line):
+            self.log.append(line)
+
+        server = SpeechServer(("127.0.0.1", 0), Hearing(recognize, log=log), Speaking(voice, log=log), log)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -167,6 +171,27 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.status("DELETE", "/audio/a"), 200)
         self.assertEqual(self.status("POST", f"/audio/a?piece={number + 1}", tone(0.4, QUIET)), 404)
 
+    def test_a_panic_of_the_voice_fails_its_sentence_and_no_worker(self):
+        voice = Voice()
+        self.serve(voice)
+        # More often than there are workers.
+        for _ in range(3):
+            self.assertEqual(self.status("POST", "/speech", SENTENCE | {"text": "panic"}), 500)
+        self.assertEqual(self.status("POST", "/speech", SENTENCE), 200)
+        self.until(lambda: len(self.log) == 7)
+        self.assertEqual([line[:2] for line in self.log].count(("speech", "Panic")), 3)
+
+    def test_the_health_check_fails_without_workers(self):
+        def gone(*args):
+            raise SystemExit
+
+        self.serve(Voice(), gone)
+        self.assertEqual(self.status("GET", "/healthz"), 200)
+        for name in "ab":
+            for number, sound in enumerate((tone(0.5, 0.01), tone(0.6, QUIET), tone(0.6, QUIET)), 1):
+                self.assertEqual(self.status("POST", f"/audio/{name}?piece={number}", sound), 200)
+        self.until(lambda: self.status("GET", "/healthz") == 503)
+
     def test_the_log_holds_no_words(self):
         def broken(samples):
             raise RuntimeError("Zahnarzt")
@@ -181,11 +206,21 @@ class ServerTest(unittest.TestCase):
         number = 2
         while self.status("POST", f"/audio/a?piece={number}", tone(1, QUIET)) == 200:
             number += 1
-        self.until(lambda: len(self.log) == 4)
+        self.until(lambda: len(self.log) == 7)
+        # The kind of an unexpected error is named, never what it says.
         self.assertEqual(
             [line[:2] for line in self.log],
-            [("speech", "done"), ("speech", "failed"), ("speech", "failed"), ("recognition", "failed")],
+            [
+                ("speech", "done"),
+                ("speech", "RuntimeError"),
+                ("speech", "failed"),
+                ("speech", "RuntimeError"),
+                ("speech", "failed"),
+                ("recognition", "RuntimeError"),
+                ("recognition", "failed"),
+            ],
         )
+        self.assertNotIn("Zahnarzt", str(self.log))
         self.assertTrue(all(isinstance(line[2], (int, float)) for line in self.log))
 
 

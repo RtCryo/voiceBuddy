@@ -73,7 +73,8 @@ class Phrase:
 
     @property
     def has_speech(self) -> bool:
-        return self.loud >= START_FRAMES or (self.nearby and self.loud >= NEARBY_FRAMES)
+        enough = self.loud >= START_FRAMES or (self.nearby and self.loud >= NEARBY_FRAMES)
+        return enough and bool(self.frames)
 
     @property
     def echo(self) -> bool:
@@ -153,6 +154,10 @@ class PhraseFinder:
         if self._risen >= NEARBY_FRAMES:
             own = phrase.frames[-NEARBY_FRAMES_BEFORE:]
             del phrase.frames[-NEARBY_FRAMES_BEFORE:]
+            # What moves no longer counts here; the last frame has not been counted yet. A part that
+            # has just been divided can be left without any frame.
+            moved = sum(level > floor for _, level in own[:-1])
+            phrase.loud = max(0, min(len(phrase.frames), phrase.loud - moved))
             ended.append(phrase)
             self._begin(own, NEARBY_FRAMES, nearby=True)
             return

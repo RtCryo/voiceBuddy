@@ -1,11 +1,12 @@
 import threading
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
 from service.hearing import IDLE_SECONDS, Hearing, RecognitionFailed, UnknownConversation
-from service.phrases import FRAME, PhraseFinder, loudness
+from service.phrases import FRAME, Phrase, PhraseFinder, loudness
 
 QUIET, LOUDSPEAKER, PERSON = 0.0001, 0.002, 0.03
 
@@ -19,6 +20,19 @@ def tone(seconds: float, level: float) -> bytes:
 
 def frames(phrase) -> list[float]:
     return [round(level, 4) for _, level in phrase.frames]
+
+
+def split_then_near(after: int) -> bytes:
+    """
+    A long phrase of the loudspeaker that is divided in a gap, this many frames more of it, and then
+    a loud voice nearby.
+    """
+    long = tone(1, QUIET) + tone(4, 0.01) + tone(0.04, QUIET) + tone(4.4, 0.01) + tone(0.12, QUIET)
+    return long + tone(after / 25, 0.01) + tone(0.48, 0.3) + tone(1.2, QUIET)
+
+
+class Panic(BaseException):
+    """Like the panic of an engine written in Rust, which is no Exception."""
 
 
 class Engine:
@@ -130,6 +144,13 @@ class PhraseTest(unittest.TestCase):
         # The loudspeaker goes on and counts as silence; 0.8 s are enough here.
         (ended,) = finder.feed(tone(0.8, LOUDSPEAKER))
         self.assertIs(ended, nearby)
+
+    def test_a_voice_that_rises_right_after_a_part_leaves_it_without_speech(self):
+        for after in range(10):
+            (part, rest, _) = PhraseFinder().feed(split_then_near(after))
+            self.assertTrue(part.goes_on)
+            self.assertLessEqual(rest.loud, len(rest.frames), after)
+            self.assertEqual(rest.has_speech, len(rest.frames) >= 3, after)
 
     def test_the_loudspeaker_is_silent_around_a_word_spoken_nearby(self):
         finder = PhraseFinder()
@@ -303,6 +324,34 @@ class HearingTest(unittest.TestCase):
             client.until(finals)
         other.send(tone(1, 0.01) + tone(1, QUIET))
         self.assertEqual(finals(other.until(finals)), ["Hallo"])
+
+    def test_a_part_whose_frames_moved_to_a_nearby_phrase_is_still_completed(self):
+        hearing = Hearing(Engine(), workers=2)
+        for name in "abc":
+            client = Client(hearing, name)
+            client.send(split_then_near(4))
+            answer = client.until(lambda answer: not answer["open"])
+            self.assertEqual(answer["examined"], client.number)
+        self.assertTrue(hearing.alive)
+
+    def test_an_unexpected_error_fails_its_conversation_and_no_worker(self):
+        for error in (Panic, ValueError):
+            for place in ("recognize", "sound"):
+                log: list[tuple] = []
+                engine = Engine("Hallo")
+                hearing = Hearing(engine, workers=1, log=lambda *line, log=log: log.append(line))
+                client = Client(hearing)
+                broken = mock.patch.object(Phrase, "sound", side_effect=error("private words"))
+                if place == "recognize":
+                    broken = mock.patch.object(hearing, "_recognize", side_effect=error("private words"))
+                with broken, self.assertRaises(RecognitionFailed):
+                    client.send(tone(1, 0.01) + tone(1, QUIET))
+                    client.until(finals)
+                other = Client(hearing, "b")
+                other.send(tone(1, 0.01) + tone(1, QUIET))
+                self.assertEqual(finals(other.until(finals)), ["Hallo"])
+                self.assertEqual(log, [("recognition", error.__name__, 0)])
+                self.assertEqual(hearing._idle, 1)
 
 
 if __name__ == "__main__":

@@ -56,7 +56,7 @@ def main() -> None:
     for _ in synthesize("Готово.", "ru", "ru-f", 0.3):
         pass
     log = private_log()
-    hearing = Hearing(recognize)
+    hearing = Hearing(recognize, log=log)
 
     def forget_idle() -> None:
         while True:
@@ -64,7 +64,7 @@ def main() -> None:
             hearing.forget_idle()
 
     threading.Thread(target=forget_idle, daemon=True).start()
-    server = SpeechServer(("0.0.0.0", PORT), hearing, Speaking(synthesize), log)
+    server = SpeechServer(("0.0.0.0", PORT), hearing, Speaking(synthesize, log=log), log)
     log("start", "ready", time.monotonic() - started)
     server.serve_forever()
 

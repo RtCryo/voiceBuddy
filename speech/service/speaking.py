@@ -6,6 +6,8 @@ from collections.abc import Callable, Iterator
 
 import numpy as np
 
+from .hearing import Log
+
 WORKERS = 2
 
 Synthesize = Callable[[str, str, str, float], Iterator[np.ndarray]]
@@ -39,11 +41,17 @@ def to_pcm(samples: np.ndarray) -> bytes:
 
 
 class Speaking:
-    def __init__(self, synthesize: Synthesize, workers: int = WORKERS):
+    def __init__(self, synthesize: Synthesize, workers: int = WORKERS, log: Log = lambda *line: None):
         self._synthesize = synthesize
+        self._log = log
         self._waiting: queue.SimpleQueue[Sentence] = queue.SimpleQueue()
-        for _ in range(workers):
-            threading.Thread(target=self._work, daemon=True).start()
+        self._workers = [threading.Thread(target=self._work, daemon=True) for _ in range(workers)]
+        for worker in self._workers:
+            worker.start()
+
+    @property
+    def alive(self) -> bool:
+        return any(worker.is_alive() for worker in self._workers)
 
     def speak(self, sentence: Sentence) -> None:
         self._waiting.put(sentence)
@@ -62,6 +70,10 @@ class Speaking:
                 if len(samples):
                     sentence.put(to_pcm(samples))
             sentence.put(None)
-        except Exception:
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        # Also the panic of Pokka, which is written in Rust: it is no Exception.
+        except BaseException as error:
             # The engine's own message may contain the sentence.
+            self._log("speech", type(error).__name__, 0)
             sentence.put(SpeechFailed())
