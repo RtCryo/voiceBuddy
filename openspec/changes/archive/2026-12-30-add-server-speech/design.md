@@ -179,6 +179,8 @@ Taken on 2026-12-30 on the homeBuddy computer in the local stack, through Traefi
 
 With a game and the image builds of other work on the same computer (processor at 70 to 100 %), the first sound took up to 1.6 s and a phrase two to three times as long; some conversations ended with the message that the computer is too slow.
 
+The 2 % of the first row was a share of each voice's own level. The Ukrainian voice speaks about three times quieter than the others (0.027 against 0.08 to 0.10), so its quiet run lay below the least level that counts as speech (decision 4), and it failed in the first CI run of the image. `check.py` now brings every voice to the same level first, so that its quiet run is 2 % of the usual level of 0.08 for all of them.
+
 **Open: Traefik collects the answers.** Its middleware `body-1m` (`buffering`) passes a response on only when it is complete. The first sound of a sample of 6 s came after 2.0 to 2.4 s through the edge and after 0.36 to 0.6 s directly; with a copy of the rules without this middleware it came after 0.30 to 0.49 s. The results above were taken with that copy. The rules belong to the root repository, whose change `add-server-speech` exempts the routes that carry sound; its pull request follows this repository's.
 
 ### The owner's test

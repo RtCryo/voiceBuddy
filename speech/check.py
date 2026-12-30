@@ -13,6 +13,8 @@ import time
 
 import numpy as np
 
+from service.phrases import FRAME, TARGET_LEVEL, loudness
+
 HOST, PORT = "127.0.0.1", 8080
 PIECE_SECONDS = 0.15
 # For each language a sentence and what must be in its text. The recognition writes numbers in either way.
@@ -53,6 +55,16 @@ def to_16k(samples: np.ndarray) -> np.ndarray:
     count = len(samples) * 2 // 3
     spectrum = np.fft.rfft(samples)[: count // 2 + 1]
     return np.fft.irfft(spectrum, count) * count / len(samples)
+
+
+def at_speech_level(samples: np.ndarray) -> tuple[np.ndarray, float]:
+    """
+    Brings the sound to one level and returns the level it had. The voices differ by a factor of three, and
+    "quiet" must mean the same microphone for all of them, not a share of what a voice happens to produce.
+    """
+    frames = samples[: len(samples) // FRAME * FRAME].reshape(-1, FRAME)
+    level = loudness(np.sqrt(np.mean(frames * frames, axis=1)).tolist())
+    return samples * (TARGET_LEVEL / max(level, 1e-5)), level
 
 
 def hear(name: str, samples: np.ndarray, level: float) -> tuple[str, float]:
@@ -96,13 +108,14 @@ def main() -> None:
         for voice in voices:
             samples, first, total = speak(text, language, voice)
             seconds = len(samples) / 24000
+            sound, spoken_at = at_speech_level(to_16k(samples))
             report(
                 f"{voice} speaks",
                 1 < seconds < 15,
-                f"first sound {first:.2f} s, {seconds:.1f} s of sound in {total:.2f} s",
+                f"first sound {first:.2f} s, {seconds:.1f} s of sound in {total:.2f} s, level {spoken_at:.3f}",
             )
             for name, level in (("normal", 1), ("quiet", 0.02)):
-                heard, waited = hear(f"check-{voice}-{name}", to_16k(samples), level)
+                heard, waited = hear(f"check-{voice}-{name}", sound, level)
                 ok = all(re.search(part, heard.lower()) for part in wanted)
                 report(f"{voice} is understood, {name}", ok, f"{heard} ({waited:.2f} s after the last sound)")
 
