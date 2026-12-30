@@ -29,7 +29,7 @@ export function SpeechFields({ language: setting, voices, temperature, ready, er
         {offered.length > 1 ? (
           <>
             <label htmlFor={id}>Voice</label>
-            <select id={id} value={voice} aria-invalid={errors.voice !== undefined} aria-describedby={`${id}-voice`}
+            <select id={id} value={voice} aria-invalid={errors.voice !== undefined} aria-describedby={errors.voice ? `${id}-voice ${id}-voice-error` : `${id}-voice`}
               onChange={(event) => onVoices({ ...voices, [language]: event.target.value })}>
               {offered.map((entry) => <option key={entry} value={entry}>{entry}</option>)}
             </select>
@@ -44,15 +44,15 @@ export function SpeechFields({ language: setting, voices, temperature, ready, er
           {!known ? `homeBuddy cannot recognize and speak ${languageName(language)}. Choose another language on the page Conversation.`
             : offered.length > 1 ? `For answers in ${languageName(language)}.` : `The only voice for ${languageName(language)}.`}
         </small>
-        {errors.voice && <span className="field-error">{errors.voice}</span>}
+        {errors.voice && <span id={`${id}-voice-error`} className="field-error">{errors.voice}</span>}
       </div>
       <div className="field">
         <label htmlFor={`${id}-temperature`}>Temperature: {temperature.toFixed(1)}</label>
         <input id={`${id}-temperature`} type="range" min="0" max={MAX_TEMPERATURE} step="0.1" value={temperature}
-          aria-invalid={errors.temperature !== undefined} aria-describedby={`${id}-hint`}
+          aria-invalid={errors.temperature !== undefined} aria-describedby={errors.temperature ? `${id}-hint ${id}-error` : `${id}-hint`}
           onChange={(event) => onTemperature(Number(event.target.value))} />
         <small id={`${id}-hint`}>A low value sounds even, a high one livelier but with more slips. It applies to all voices.</small>
-        {errors.temperature && <span className="field-error">{errors.temperature}</span>}
+        {errors.temperature && <span id={`${id}-error`} className="field-error">{errors.temperature}</span>}
       </div>
       {known && (
         <div className="col-span-full">
