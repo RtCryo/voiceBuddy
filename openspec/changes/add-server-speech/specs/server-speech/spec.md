@@ -108,6 +108,14 @@ The speech service SHALL recognize and speak for two conversations at the same t
 ### Requirement: A failing speech service is told, not replaced
 Before the microphone and a session, the widget SHALL check that the speech service is ready. When it is not ready, fails, or lets the user wait more than 5 seconds for a text or a sentence, the widget SHALL refuse or end the conversation with a message that names the reason. It SHALL NOT continue with the recognition or a voice of the browser. Completed actions SHALL remain. The log SHALL contain a code for the reason without any words of the conversation.
 
+#### Scenario: Error while recognizing or speaking
+- **WHEN** an engine or the service fails unexpectedly on the sound or the sentence of one conversation
+- **THEN** only this conversation or sentence fails, the service goes on for others, and the log names at most the type of the error
+
+#### Scenario: Nothing left to work
+- **WHEN** the service can no longer recognize or can no longer speak
+- **THEN** it does not report that it is ready
+
 #### Scenario: Service not ready
 - **WHEN** a user presses the button and the speech service does not answer
 - **THEN** the status line says that speech is not available at the moment, and neither the microphone nor a session is requested

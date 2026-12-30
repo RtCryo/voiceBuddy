@@ -95,6 +95,8 @@ The database does not change, because the settings are one JSON text. `composed.
 
 ### 8. Readiness and failures
 
+An error of an engine or of the service fails the sentence or the conversation it worked on, never the thread that did the work; the log names its type only. This includes the panics of Pokka, which is written in Rust: in Python they are no `Exception`. `GET /healthz` answers 503 when no thread is left for one of the two directions.
+
 `voicebuddy-app` asks for the health of the service when a configuration or the settings are requested, with a timeout of one second and an answer kept for five. It does not depend on the service in Compose, so the OpenAI mode works without it.
 
 New codes in the fixed list: `speech-unavailable`, `speech-failed`, `speech-slow`. Codes of the removed recognizers are deleted.
@@ -116,6 +118,8 @@ The audio has a new recipient, the homeBuddy computer. Every device therefore sh
 - [About 1.1 GiB more memory and an image of about 1 GB; drive C: of the host has 6.5 GB left] → Free space is checked before each build, and nothing is deleted without the owner.
 - [Four tasks at once are slower] → Two at once stay within the limits. If two users speak in the same moment in which both also hear answers, a text took up to 2.6 s and a first sound up to 0.7 s; there was still no gap, because speech stayed faster than real time.
 - [Weak Wi-Fi at the tablet] → 32 kB per second up and 48 kB down; checked in task 5.3.
+- [No cap on open conversations per account, so one account could take all of the service's places] → Accepted limit by the owner: everybody in the household is trusted.
+- [Sound in memory could reach a disk by swapping or by a core dump] → Both containers that hold it get `memswap_limit` equal to `mem_limit` and a core limit of 1. On this host the kernel cannot limit swap (`docker info`: `No swap limit support`), so sound can still be swapped out; `docs/server-speech.md` says what prevents it. A limit of 0 is not enough: the kernel of WSL pipes dumps to a program and writes them to the Windows disk all the same, which a test showed on 2026-12-30; with 1 it writes none. The speech service also makes itself not dumpable.
 - [Anyone at home could listen to audio on the way] → It travels over the same HTTPS connection as everything else.
 - [Russian yes/no questions mostly sound like statements] → Accepted by the owner on 2026-12-30.
 - [Pokka and this release of Parakeet are young] → Pinned and checked files in our image.
@@ -176,3 +180,7 @@ Taken on 2026-12-30 on the homeBuddy computer in the local stack, through Traefi
 With a game and the image builds of other work on the same computer (processor at 70 to 100 %), the first sound took up to 1.6 s and a phrase two to three times as long; some conversations ended with the message that the computer is too slow.
 
 **Open: Traefik collects the answers.** Its middleware `body-1m` (`buffering`) passes a response on only when it is complete. The first sound of a sample of 6 s came after 2.0 to 2.4 s through the edge and after 0.36 to 0.6 s directly; with a copy of the rules without this middleware it came after 0.30 to 0.49 s. The results above were taken with that copy. The rules belong to the root repository.
+
+### Review of the implementation
+
+An independent review on 2026-12-30 found that a voice nearby that rose a few frames after a long phrase was divided left a part without sound. The worker that recognized it died, and after two such events nothing was recognized until a restart, while the health check stayed green. The frames that move to the nearby phrase now no longer count for the part, a phrase without sound gives an empty text, and decision 8 keeps the workers alive.
