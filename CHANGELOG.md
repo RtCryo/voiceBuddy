@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/RtCryo/voiceBuddy/compare/v1.4.0...v2.0.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* hear and speak for Claude with a speech service on the homeBuddy host ([#14](https://github.com/RtCryo/voiceBuddy/issues/14))
+
+### Features
+
+* hear and speak for Claude with a speech service on the homeBuddy host ([#14](https://github.com/RtCryo/voiceBuddy/issues/14)) ([106a223](https://github.com/RtCryo/voiceBuddy/commit/106a223ace866d1a2c5584a75bf71ad9d604597e))
+
 ## [1.4.0](https://github.com/RtCryo/voiceBuddy/compare/v1.3.0...v1.4.0) (2026-12-29)
 
 
