@@ -107,7 +107,6 @@ class Phrase:
             samples = samples * np.repeat(near > 0, FRAME)
         return np.clip(samples * min(MAX_GAIN, max(MIN_GAIN, gain)), -1, 1)
 
-
     def _trimmed(self, frames: list[tuple[np.ndarray, float]]) -> list[tuple[np.ndarray, float]]:
         """Without the silence before and after what can be heard of the phrase."""
         audible = max(MIN_LEVEL, loudness(self.levels) / EDGE_BELOW)
