@@ -36,8 +36,9 @@ export default `
   ul { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
   li small { display: block; color: var(--color-text-muted, #59677a); }
   .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+  /* The variants below need the class of the row too, or the transparent border here outranks theirs. */
   .actions button { min-height: 46px; padding: 8px 18px; border-radius: var(--radius-control, 9px); border: 1px solid transparent; font-weight: 600; }
   .primary { background: var(--color-primary, #4f46b8); color: #fff; }
-  .secondary { background: var(--color-surface, #fff); border-color: var(--color-control-border, #718096); color: var(--color-text-strong, #1e2a4a); }
-  .danger { background: var(--color-danger-bg, #fdecec); border-color: var(--color-danger, #a53030); color: var(--color-danger, #a53030); }
+  .actions .secondary { background: var(--color-surface, #fff); border-color: var(--color-control-border, #718096); color: var(--color-text-strong, #1e2a4a); }
+  .actions .danger { background: var(--color-danger-bg, #fdecec); border-color: var(--color-danger, #a53030); color: var(--color-danger, #a53030); }
 `
