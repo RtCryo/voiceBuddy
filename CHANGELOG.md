@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/RtCryo/voiceBuddy/compare/v2.0.0...v2.1.0) (2026-12-30)
+
+
+### Features
+
+* review new records before they are stored ([#16](https://github.com/RtCryo/voiceBuddy/issues/16)) ([4fd436e](https://github.com/RtCryo/voiceBuddy/commit/4fd436ee0e64cf8708485a1fa2ff7b52f0106a04))
+
 ## [2.0.0](https://github.com/RtCryo/voiceBuddy/compare/v1.4.0...v2.0.0) (2026-12-30)
 
 
