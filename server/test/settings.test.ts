@@ -53,38 +53,30 @@ describe('settings', () => {
     expect((await request('GET', '/api/settings')).body.settings.version).toBe(1)
   })
 
-  it('saves the preferred browser voices and gives them to the widget', async () => {
-    const { request, db } = await testApp({})
-    // Stored by a version without the field.
-    db.prepare('UPDATE settings SET data = ? WHERE id = 1').run(JSON.stringify({ language: 'de' }))
-    const { settings } = (await request('GET', '/api/settings')).body
-    expect(settings).toMatchObject({ language: 'de', browserVoices: {} })
-    const browserVoices = { de: ['Microsoft Katja', 'com.apple.Anna'], fil: ['v'.repeat(200)] }
-    expect((await request('PUT', '/api/settings', { ...settings, browserVoices })).body.settings.browserVoices).toEqual(browserVoices)
-    expect((await request('GET', '/api/settings')).body.settings.browserVoices).toEqual(browserVoices)
-    expect((await request('GET', '/voice/api/config')).body.browserVoices).toEqual(browserVoices)
-
-    const { browserVoices: _, ...older } = settings
-    const kept = await request('PUT', '/api/settings', { ...older, version: 2, dailyLimitUsd: 2 })
-    expect(kept.body.settings).toMatchObject({ version: 3, dailyLimitUsd: 2, browserVoices })
-  })
-
-  it('accepts browser voices up to the limits and names the field beyond them', async () => {
+  it('saves a voice per language and the temperature, and keeps them when a request lacks them', async () => {
     const { request } = await testApp({})
     const { settings } = (await request('GET', '/api/settings')).body
-    const voices = (count: number) => Array.from({ length: count }, (_, index) => `voice-${index}`)
-    const languages = (count: number) =>
-      Object.fromEntries(voices(count).map((voice, index) => [`x${String.fromCharCode(97 + index)}`, [voice]]))
-    for (const browserVoices of [
-      null, 'katja', [], languages(21), { DE: ['a'] }, { d: ['a'] }, { 'de-DE': ['a'] }, { germ: ['a'] },
-      { de: 'katja' }, { de: voices(21) }, { de: [''] }, { de: ['v'.repeat(201)] }, { de: [1] }, { de: ['a', 'a'] },
+    const defaults = { en: 'en-us-f', ru: 'ru-f', uk: 'uk', de: 'de', fr: 'fr' }
+    expect(settings).toMatchObject({ pokkaVoices: defaults, speechTemperature: 0.3 })
+    const saved = await request('PUT', '/api/settings', { ...settings, pokkaVoices: { ru: 'ru' }, speechTemperature: 1.5 })
+    expect(saved.body.settings).toMatchObject({ pokkaVoices: { ...defaults, ru: 'ru' }, speechTemperature: 1.5 })
+    const { pokkaVoices: _, speechTemperature: __, ...older } = settings
+    const kept = await request('PUT', '/api/settings', { ...older, version: 2, dailyLimitUsd: 2 })
+    expect(kept.body.settings).toMatchObject({ version: 3, dailyLimitUsd: 2, pokkaVoices: { ru: 'ru' }, speechTemperature: 1.5 })
+  })
+
+  it('names the field of a voice or temperature that is not offered', async () => {
+    const { request } = await testApp({})
+    const { settings } = (await request('GET', '/api/settings')).body
+    for (const [field, value] of [
+      ...[null, 'ru', [], { ru: 'de' }, { ru: ['ru'] }, { es: 'es' }, { constructor: 'ru' }].map((voices) => ['pokkaVoices', voices] as const),
+      ...[null, '0.3', -0.1, 1.51].map((temperature) => ['speechTemperature', temperature] as const),
     ]) {
-      const response = await request('PUT', '/api/settings', { ...settings, browserVoices })
-      expect(response.status, JSON.stringify(browserVoices)).toBe(400)
-      expect(Object.keys(response.body.fieldErrors)).toEqual(['browserVoices'])
+      const response = await request('PUT', '/api/settings', { ...settings, [field]: value })
+      expect(response.status, JSON.stringify(value)).toBe(400)
+      expect(Object.keys(response.body.fieldErrors)).toEqual([field])
     }
-    expect((await request('GET', '/api/settings')).body.settings).toMatchObject({ version: 1, browserVoices: {} })
-    expect((await request('PUT', '/api/settings', { ...settings, browserVoices: { ...languages(19), de: voices(20) } })).status).toBe(200)
+    expect((await request('GET', '/api/settings')).body.settings.version).toBe(1)
   })
 
   it('refuses a lost update and records who changed', async () => {
@@ -134,7 +126,7 @@ describe('modes', () => {
     expect(store().settings.get()).toMatchObject({
       mode: 'realtime',
       realtime: { provider: 'openai', model: 'gpt-realtime-2.1-mini', voice: 'marin' },
-      composed: { recognition: 'browser', assistant: 'claude', model: 'claude-haiku-5-5', speech: 'browser' },
+      composed: { assistant: 'claude', model: 'claude-haiku-5-5' },
     })
   })
 
@@ -145,7 +137,7 @@ describe('modes', () => {
     const claude = store({ provider: 'claude', model: 'claude-sonnet-5-6', voice: 'device', language: 'de' }).settings.get()
     expect(claude).toMatchObject({
       mode: 'composed', language: 'de',
-      composed: { recognition: 'browser', assistant: 'claude', model: 'claude-sonnet-5-6', speech: 'browser' },
+      composed: { assistant: 'claude', model: 'claude-sonnet-5-6' },
       realtime: { provider: 'openai' },
     })
   })
@@ -153,11 +145,28 @@ describe('modes', () => {
   it('keeps both modes, and writes the fields a previous release reads', () => {
     const { settings, written } = store()
     const first = settings.get()
-    const composed = settings.update({ ...first, mode: 'composed', composed: { ...first.composed, recognition: 'tinyasr' } }, 'a')
-    expect(written()).toMatchObject({ provider: 'claude', model: 'claude-haiku-5-5', voice: 'device', mode: 'composed' })
+    const composed = settings.update({ ...first, mode: 'composed', composed: { ...first.composed, model: 'claude-opus-5-6' } }, 'a')
+    expect(written()).toMatchObject({
+      provider: 'claude', model: 'claude-opus-5-6', voice: 'device', mode: 'composed', browserVoices: {},
+      composed: { recognition: 'browser', assistant: 'claude', model: 'claude-opus-5-6', speech: 'browser' },
+    })
     const back = settings.update({ ...composed, mode: 'realtime', realtime: { ...composed.realtime, voice: 'cedar' } }, 'a')
-    expect(back.composed.recognition).toBe('tinyasr')
+    expect(back.composed.model).toBe('claude-opus-5-6')
     expect(written()).toMatchObject({ provider: 'openai', model: 'gpt-realtime-2.1-mini', voice: 'cedar' })
+  })
+
+  it('keeps the recognition and browser voices of the previous release, but does not use them', () => {
+    const browserVoices = { de: ['Microsoft Katja'] }
+    const { settings, written } = store({
+      mode: 'composed', browserVoices,
+      composed: { recognition: 'tinyasr', assistant: 'claude', model: 'claude-haiku-5-5', speech: 'browser' },
+    })
+    const first = settings.get()
+    expect(first).not.toHaveProperty('browserVoices')
+    expect(first.composed).toEqual({ assistant: 'claude', model: 'claude-haiku-5-5' })
+    // An older page still sends the fields, valid or not.
+    settings.update({ ...first, dailyLimitUsd: 3, browserVoices: 7, composed: { ...first.composed, recognition: 'cloud', speech: 1 } }, 'a')
+    expect(written()).toMatchObject({ dailyLimitUsd: 3, browserVoices, composed: { recognition: 'tinyasr', speech: 'browser' } })
   })
 
   it('asks a page from before the update to reload', () => {
@@ -167,19 +176,19 @@ describe('modes', () => {
     expect(settings.get().version).toBe(1)
   })
 
-  it('refuses a language that TinyASR lacks only while TinyASR is used', () => {
+  it('refuses a language that the speech service lacks only for Claude', () => {
     const { settings } = store()
     const first = settings.get()
-    const tinyasr = { ...first.composed, recognition: 'tinyasr' }
-    expect(() => settings.update({ ...first, mode: 'composed', composed: tinyasr, language: 'es' }, 'a'))
+    expect(() => settings.update({ ...first, mode: 'composed', language: 'es' }, 'a'))
       .toThrow(expect.objectContaining({ field: 'language' }))
-    expect(settings.update({ ...first, composed: tinyasr, language: 'es' }, 'a').language).toBe('es')
+    expect(settings.update({ ...first, language: 'es' }, 'a').language).toBe('es')
+    expect(settings.update({ ...settings.get(), mode: 'composed', language: 'uk' }, 'a').language).toBe('uk')
   })
 
   it('names the invalid field of the composed mode', () => {
     const { settings } = store()
     const first = settings.get()
-    for (const [field, value] of [['recognition', 'cloud'], ['assistant', 'openai'], ['model', 'other'], ['speech', 'neural']]) {
+    for (const [field, value] of [['assistant', 'openai'], ['model', 'other']]) {
       expect(() => settings.update({ ...first, composed: { ...first.composed, [field!]: value } }, 'a'))
         .toThrow(expect.objectContaining({ field }))
     }
@@ -194,12 +203,12 @@ describe('modes', () => {
       expect((await request('POST', '/api/settings/test', body)).status).toBe(400)
   })
 
-  it('gives the widget the provider and recognition of the mode', async () => {
+  it('gives the widget the provider of the mode', async () => {
     const { request } = await testApp({}, { providers: providers() })
     const { settings } = (await request('GET', '/api/settings')).body
-    expect((await request('GET', '/voice/api/config')).body).toMatchObject({ provider: 'openai', recognition: 'browser' })
-    await request('PUT', '/api/settings', { ...settings, mode: 'composed', composed: { ...settings.composed, recognition: 'tinyasr' } })
+    expect((await request('GET', '/voice/api/config')).body).toMatchObject({ provider: 'openai', speech: 'provider', speechReady: true })
+    await request('PUT', '/api/settings', { ...settings, mode: 'composed' })
     expect((await request('GET', '/voice/api/config')).body)
-      .toMatchObject({ provider: 'claude', speech: 'browser', recognition: 'tinyasr', configured: false })
+      .toMatchObject({ provider: 'claude', speech: 'service', speechReady: false, configured: false })
   })
 })

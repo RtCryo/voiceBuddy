@@ -88,37 +88,89 @@ describe('starting', () => {
   })
 })
 
-describe('starting with the browser\'s speech functions', () => {
-  const claude = { ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'browser' as const, language: 'de', browserVoices: { de: ['katja'] } }
-
-  it('leaves the microphone to the provider and unlocks the voice with the press', async () => {
+describe('starting with the speech service', () => {
+  const claude = { ...config, provider: 'claude', providerName: 'Claude (Anthropic)', speech: 'service' as const, language: 'de' }
+  const composed = (change: object = {}) => {
     const test = setup()
-    test.api.config.mockResolvedValue(claude)
-    test.controller.prepare(claude)
-    const press = test.controller.press()
-    expect(test.deps.speech.unlock).toHaveBeenCalledOnce()
-    await press
-    expect(test.controller.view.state).toBe('listening')
+    test.api.config.mockResolvedValue({ ...claude, ...change })
+    return test
+  }
+  const nothingOpened = (test: ReturnType<typeof setup>) => {
     expect(test.deps.getMedia).not.toHaveBeenCalled()
-    expect(test.deps.connect).toHaveBeenCalledWith('claude', expect.anything(), expect.objectContaining({ language: 'de', browserVoices: { de: ['katja'] } }))
-  })
-
-  it('refuses a browser without them before notice, microphone, and session', async () => {
-    const test = setup()
-    test.world.withoutConsent()
-    test.api.config.mockResolvedValue(claude)
-    test.deps.speech.supported.mockReturnValue(false)
-    await test.start()
-    expect(test.controller.view).toMatchObject({ state: 'error', message: expect.stringContaining('cannot be used with Claude (Anthropic)') })
     expect(test.deps.connect).not.toHaveBeenCalled()
     expect(test.api.openSession).not.toHaveBeenCalled()
+  }
+
+  it('opens the sound with the press, and closes it at the end', async () => {
+    const test = composed()
+    test.controller.prepare(claude)
+    const press = test.controller.press()
+    expect(test.deps.audio).toHaveBeenCalledOnce()
+    await press
+    expect(test.controller.view.state).toBe('listening')
+    expect(test.deps.audio).toHaveBeenCalledOnce()
+    expect(test.deps.getMedia).toHaveBeenCalledWith('service')
+    expect(test.deps.connect).toHaveBeenCalledWith('claude', expect.anything(), expect.objectContaining({ language: 'de-DE', audio: test.world.audio }))
+    await test.controller.press()
+    expect(test.world.audio.close).toHaveBeenCalled()
+    test.released()
   })
 
-  it('does not touch the browser\'s voice for a provider that speaks itself', async () => {
-    const test = setup()
-    test.controller.prepare(config)
+  it('says that the service is not available before notice, microphone, and session', async () => {
+    const test = composed({ speechReady: false })
+    test.world.withoutConsent()
+    test.controller.prepare(claude)
     await test.start()
-    expect(test.deps.speech.unlock).not.toHaveBeenCalled()
+    expect(test.controller.view).toMatchObject({ state: 'error', message: expect.stringContaining('Speech is not available at the moment') })
+    nothingOpened(test)
+    expect(test.world.audio.close).toHaveBeenCalled()
+  })
+
+  it('refuses a language that the service does not know', async () => {
+    const test = composed({ language: 'es' })
+    test.world.withoutConsent()
+    await test.start()
+    expect(test.controller.view).toMatchObject({
+      state: 'error', settingsLink: true, message: 'homeBuddy cannot recognize and speak Spanish. Change the voice settings.',
+    })
+    nothingOpened(test)
+  })
+
+  it('refuses a browser that cannot record or play, for every provider', async () => {
+    for (const change of [{}, config]) {
+      const test = composed(change)
+      test.deps.supported.mockReturnValue(false)
+      await test.start()
+      expect(test.controller.view.message).toBe('This browser cannot record or play sound on this page.')
+      nothingOpened(test)
+    }
+  })
+
+  it('names the homeBuddy computer, and asks again after an agreement for other recipients', async () => {
+    const given = vi.fn((recipients: string) => ['claude', 'claude+tinyasr', 'openai'].includes(recipients))
+    const test = composed()
+    test.deps.consent.given = given as never
+    await test.start()
+    expect(given).toHaveBeenCalledWith('claude+homebuddy')
+    expect(test.controller.view).toMatchObject({ state: 'notice', providerName: 'Claude (Anthropic)', homeSpeech: true })
+    nothingOpened(test)
+    test.controller.decline()
+    expect(test.world.audio.close).toHaveBeenCalled()
+  })
+
+  it('needs no sound of its own for a provider that speaks itself', async () => {
+    const test = setup()
+    test.controller.prepare(claude)
+    await test.start()
+    expect(test.world.audio.close).toHaveBeenCalled()
+    expect(test.deps.connect).toHaveBeenCalledWith('simulated', expect.anything(), expect.objectContaining({ audio: undefined }))
+  })
+
+  it('names a missing microphone', async () => {
+    const test = composed()
+    test.deps.getMedia.mockRejectedValueOnce(Object.assign(new Error(), { name: 'NotFoundError' }))
+    await test.start()
+    expect(test.controller.view.message).toBe('No microphone was found.')
   })
 })
 
@@ -145,6 +197,22 @@ describe('ending', () => {
     await vi.advanceTimersByTimeAsync(31_000)
     expect(test.api.end).toHaveBeenCalledWith('s1', 110, 'silence')
     test.released()
+  })
+
+  it('does not end for silence when the user began to speak just before', async () => {
+    const test = setup()
+    await test.start()
+    const { promise, resolve } = Promise.withResolvers<void>()
+    Object.assign(test.connection, { examined: () => promise })
+    test.connection.events.userSpeaking(false)
+    await vi.advanceTimersByTimeAsync(30_100)
+    test.connection.events.userSpeaking(true)
+    resolve()
+    await flush()
+    expect(test.controller.view.state).toBe('listening')
+    test.connection.events.userSpeaking(false)
+    await vi.advanceTimersByTimeAsync(30_100)
+    expect(test.api.end).toHaveBeenCalledWith('s1', expect.any(Number), 'silence')
   })
 
   it('ends at the maximum duration', async () => {
@@ -309,90 +377,5 @@ describe('confirmation', () => {
     await test.controller.decide(true)
     expect(test.controller.view.message).toBe('Some actions failed.')
     expect(test.connection.sent.at(-2)).toMatchObject({ kind: 'notify', text: expect.stringContaining('Changed meanwhile') })
-  })
-})
-
-describe('recognition on the device', () => {
-  const composed = { ...config, speech: 'browser' as const, recognition: 'tinyasr' as const, language: 'de' }
-
-  /** A conversation with TinyASR whose loading the test finishes itself. */
-  async function prepare(change: Partial<typeof composed> = {}) {
-    const test = setup()
-    test.api.config.mockResolvedValue({ ...composed, ...change })
-    test.controller.prepare({ ...composed, ...change })
-    const loading = Promise.withResolvers<{ stop(): void }>()
-    const onDevice = {
-      load: vi.fn((_language: string, signal: AbortSignal, progress: (share: number) => void) => {
-        signal.addEventListener('abort', () => loading.reject(new DOMException('', 'AbortError')))
-        progress(0.42)
-        return loading.promise as never
-      }),
-      discard: vi.fn(),
-    }
-    test.deps.onDevice.mockReturnValue(onDevice)
-    const press = async () => { void test.controller.press(); await flush() }
-    return { ...test, start: press, onDevice, loading }
-  }
-
-  it('loads with progress before the microphone and the session', async () => {
-    const test = await prepare()
-    await test.start()
-    expect(test.controller.view).toMatchObject({ state: 'connecting', message: 'Loading speech recognition… 42 %' })
-    expect(test.onDevice.load).toHaveBeenCalledWith('de', expect.anything(), expect.anything())
-    expect(test.deps.connect).not.toHaveBeenCalled()
-    const recognizer = { stop: vi.fn() }
-    test.loading.resolve(recognizer)
-    await flush()
-    expect(test.deps.connect).toHaveBeenCalledWith('simulated', expect.anything(), expect.objectContaining({ recognizer }))
-    await test.controller.press()
-    expect(recognizer.stop).toHaveBeenCalled()
-  })
-
-  it('stops loading on a second press', async () => {
-    const test = await prepare()
-    await test.start()
-    await test.controller.press()
-    await flush()
-    expect(test.controller.view.state).toBe('ended')
-    expect(test.deps.connect).not.toHaveBeenCalled()
-    expect(test.api.openSession).not.toHaveBeenCalled()
-    expect(test.onDevice.discard).toHaveBeenCalled()
-  })
-
-  it('says when the files cannot be loaded, and asks for no microphone', async () => {
-    const test = await prepare()
-    await test.start()
-    test.loading.reject(new Error('damaged'))
-    await flush()
-    expect(test.controller.view).toMatchObject({ state: 'error', message: 'Speech recognition could not be loaded.' })
-    expect(test.deps.connect).not.toHaveBeenCalled()
-    expect(test.api.openSession).not.toHaveBeenCalled()
-  })
-
-  it('refuses a language that TinyASR lacks without loading anything', async () => {
-    const test = await prepare({ language: 'es' })
-    await test.start()
-    expect(test.controller.view).toMatchObject({ state: 'error', settingsLink: true })
-    expect(test.controller.view.message).toBe('Recognition on the device does not know Spanish. Change the voice settings.')
-    expect(test.onDevice.load).not.toHaveBeenCalled()
-    expect(test.onDevice.discard).toHaveBeenCalled()
-  })
-
-  it('checks the browser for what the selected recognition needs', async () => {
-    const test = await prepare()
-    test.deps.speech.supported.mockImplementation((...args: unknown[]) => args[0] !== 'tinyasr')
-    await test.start()
-    expect(test.controller.view.message).toBe('This browser cannot recognize speech on the device.')
-    expect(test.onDevice.load).not.toHaveBeenCalled()
-  })
-
-  it('loads nothing before the user agreed', async () => {
-    const test = await prepare()
-    test.world.withoutConsent()
-    await test.start()
-    expect(test.controller.view).toMatchObject({ state: 'notice', onDeviceMegabytes: expect.any(Number), browserSpeech: false })
-    expect(test.onDevice.load).not.toHaveBeenCalled()
-    test.controller.decline()
-    expect(test.onDevice.discard).toHaveBeenCalled()
   })
 })

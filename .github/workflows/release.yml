@@ -71,7 +71,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [app]
+        include:
+          - component: app
+            context: .
+          - component: speech
+            context: speech
     env:
       IMAGE: ghcr.io/rtcryo/voicebuddy-${{ matrix.component }}
       VERSION: ${{ needs.target.outputs.version }}
@@ -127,7 +131,7 @@ jobs:
         if: steps.existing.outputs.exists == 'false'
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: ${{ matrix.context }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

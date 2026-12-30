@@ -1,13 +1,11 @@
 import { type ReactNode, useCallback, useEffect, useId, useState } from 'react'
-import { ASR_LANGUAGES, downloadMegabytes } from '../../shared/asr.ts'
 import type { SettingsView, UsageView } from '../../shared/types.ts'
 import { api, RequestError } from './api.ts'
 import { AppShell, type Page } from './AppShell.tsx'
-import { BrowserVoiceField } from './BrowserVoiceField.tsx'
+import { SpeechFields } from './SpeechFields.tsx'
 
-const LANGUAGES = [['auto', 'Automatic'], ['en', 'English'], ['de', 'German'], ['ru', 'Russian']]
-const MODES = { realtime: 'All in one', composed: 'Composed' } as const
-const RECOGNITIONS = [['browser', 'The browser’s own'], ['tinyasr', 'TinyASR, on this device']]
+const LANGUAGES = [['auto', 'Automatic'], ['en', 'English'], ['de', 'German'], ['fr', 'French'], ['ru', 'Russian'], ['uk', 'Ukrainian']]
+const MODES = { realtime: 'OpenAI', composed: 'Claude' } as const
 const usd = (value: number) => `$${value.toFixed(value !== 0 && value < 0.1 ? 3 : 2)}`
 
 type Run = (request: () => Promise<SettingsView>, done: string) => Promise<boolean>
@@ -255,11 +253,11 @@ function VoiceModel({ view, run, fieldErrors, onTest }: FormProps & { onTest: (p
   const provider = providerOf(view, draft)
   const ofSpeech = (speech: Provider['speech']) => view.providers.filter((entry) => entry.speech === speech)
   const speaking = ofSpeech('provider')
-  const assistants = ofSpeech('browser')
+  const assistants = ofSpeech('service')
   const named = (entries: Provider[]) => entries.map((entry) => [entry.id, entry.name])
   const plain = (values: string[]) => values.map((value) => [value, value])
   const modes = [
-    ...(speaking.length ? [['realtime', `${MODES.realtime} (${speaking.map((entry) => entry.name).join(', ')})`]] : []),
+    ...(speaking.length ? [['realtime', MODES.realtime]] : []),
     ...(assistants.length ? [['composed', MODES.composed]] : []),
   ]
   const credential = (
@@ -276,7 +274,7 @@ function VoiceModel({ view, run, fieldErrors, onTest }: FormProps & { onTest: (p
       <div className="form-grid">
         <Select className="col-span-full" label="Mode" value={mode} options={modes} error={fieldErrors.mode}
           onChange={(value) => set({ mode: value as Values['mode'] })}
-          hint={mode === 'composed' ? `${provider.name} works with text. Each device turns speech into text and reads the answers aloud with a voice of its browser, so quality and voice depend on the device.` : undefined} />
+          hint={mode === 'composed' ? 'homeBuddy itself recognizes the speech and speaks the answers, on the homeBuddy computer: the audio does not leave the home network, and only text goes to Claude. It knows English, Russian, Ukrainian, German, and French. An automatic language means the language of the browser.' : undefined} />
         {mode === 'realtime' ? (
           <>
             {speaking.length > 1 && (
@@ -294,25 +292,19 @@ function VoiceModel({ view, run, fieldErrors, onTest }: FormProps & { onTest: (p
           </>
         ) : (
           <>
-            <Select className="col-span-full" label="Speech recognition" value={composed.recognition} options={RECOGNITIONS}
-              error={fieldErrors.recognition}
-              onChange={(value) => set({ composed: { ...composed, recognition: value as Values['composed']['recognition'] } })}
-              hint={composed.recognition === 'tinyasr'
-                ? `With TinyASR the audio stays on the device. Before its first conversation each device loads about ${downloadMegabytes(draft.language)} MB, once for each product. It knows English, Russian, Ukrainian, German, and French. Slow devices may not be able to use it.`
-                : 'The browser’s recognition depends on each device’s browser, which may send the audio to its manufacturer.'} />
-            <Select label="Assistant" value={composed.assistant} options={named(assistants)} error={fieldErrors.assistant}
-              onChange={(value) => {
-                const next = assistants.find((entry) => entry.id === value)!
-                set({ composed: { ...composed, assistant: next.id, model: next.models[0]! } })
-              }} />
+            {assistants.length > 1 && (
+              <Select label="Assistant" value={composed.assistant} options={named(assistants)} error={fieldErrors.assistant}
+                onChange={(value) => {
+                  const next = assistants.find((entry) => entry.id === value)!
+                  set({ composed: { assistant: next.id, model: next.models[0]! } })
+                }} />
+            )}
             <Select label="Model" value={composed.model} options={plain(provider.models)} error={fieldErrors.model}
               onChange={(model) => set({ composed: { ...composed, model } })} />
             {credential}
-            <div className="col-span-full grid gap-2">
-              <BrowserVoiceField language={draft.language} preferred={draft.browserVoices}
-                error={fieldErrors.browserVoices} onChange={(browserVoices) => set({ browserVoices })} />
-              <p className="hint">The list shows the voices of the browser you are using now. A saved voice applies to every device that has it; other devices keep their own.</p>
-            </div>
+            <SpeechFields language={draft.language} voices={draft.pokkaVoices} temperature={draft.speechTemperature} ready={view.speechReady}
+              errors={{ voice: fieldErrors.pokkaVoices, temperature: fieldErrors.speechTemperature }}
+              onVoices={(pokkaVoices) => set({ pokkaVoices })} onTemperature={(speechTemperature) => set({ speechTemperature })} />
           </>
         )}
       </div>
@@ -336,15 +328,12 @@ function NumberField({ label, name, draft, set, error }: {
 
 function Conversation({ view, run, fieldErrors }: FormProps) {
   const [draft, set] = useDraft(view)
-  const { mode, composed } = draft
-  const languages = mode === 'composed' && composed.recognition === 'tinyasr'
-    ? LANGUAGES.filter(([code]) => code === 'auto' || code! in ASR_LANGUAGES) : LANGUAGES
   return (
     <SettingsForm title="Conversations" draft={draft} run={run}>
       <div className="form-grid">
-        <Select className="col-span-full" label="Language" value={draft.language} options={languages} error={fieldErrors.language}
+        <Select className="col-span-full" label="Language" value={draft.language} options={LANGUAGES} error={fieldErrors.language}
           onChange={(language) => set({ language })}
-          hint={mode === 'composed'
+          hint={draft.mode === 'composed'
             ? 'With “Automatic”, only the language of the browser is recognized and spoken. Choose a language if people speak another one.'
             : 'The language of the answers.'} />
         <NumberField label="End after silence (seconds)" name="silenceTimeoutSeconds" draft={draft} set={set}

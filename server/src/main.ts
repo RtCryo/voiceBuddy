@@ -8,6 +8,7 @@ import { claudeProvider } from './providers/claude.ts'
 import { directFetch, openAiProvider, relayFetch } from './providers/openai.ts'
 import { simulatedProvider } from './providers/simulated.ts'
 import { SecretBox } from './secrets.ts'
+import { SpeechService } from './speech.ts'
 import { startTracing } from './tracing.ts'
 
 const env = process.env
@@ -27,6 +28,7 @@ const { app, usage } = buildApp({
   // The simulated provider is for local development without cost only.
   providers: env.VOICEBUDDY_SIMULATED_PROVIDER === 'true' ? [openAi, claude, simulatedProvider()] : [openAi, claude],
   products: new Products(parseProducts(env.VOICEBUDDY_PRODUCTS ?? '')),
+  speech: new SpeechService(env.SPEECH_URL ?? 'http://voicebuddy-speech:8080', metrics),
   metrics,
   authUrl: env.AUTH_URL ?? 'http://auth:8080',
   staticDirs: staticDirs(),

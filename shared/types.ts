@@ -1,7 +1,5 @@
 // Types shared by the server, the widget, and the settings UI.
 
-import type { BrowserVoices } from './voices.ts'
-
 export type JsonSchema = Record<string, unknown>
 
 export type ToolDefinition = { name: string; description: string; parameters: JsonSchema }
@@ -46,7 +44,7 @@ export type Connection =
   | { type: 'simulated-token'; token: string }
   | { type: 'text-turns' }
 
-/** `language` is the language the browser recognizes, as a BCP 47 tag such as `de-DE`. */
+/** `language` is the language of the conversation, as a BCP 47 tag such as `de-DE`. */
 export type Offer =
   | { type: 'webrtc-sdp'; sdp: string }
   | { type: 'simulated-token' }
@@ -64,16 +62,14 @@ export type TurnEvent =
   | { type: 'done'; calls: ToolCall[]; limitReached: boolean }
   | { type: 'error'; message: string }
 
-/** Whether the provider hears and speaks itself or relies on the speech functions of the browser. */
-export type Speech = 'provider' | 'browser'
+/** Whether the provider hears and speaks itself or relies on homeBuddy's speech service. */
+export type Speech = 'provider' | 'service'
 
-/** `realtime`: one model hears, understands, and speaks. `composed`: three steps, set separately. */
+/** `realtime`: one model hears, understands, and speaks. `composed`: the speech service hears and speaks. */
 export type Mode = 'realtime' | 'composed'
-/** How speech becomes text in the composed mode: by the browser, or by TinyASR on the device. */
-export type Recognition = 'browser' | 'tinyasr'
 
 export type RealtimeSettings = { provider: string; model: string; voice: string }
-export type ComposedSettings = { recognition: Recognition; assistant: string; model: string; speech: 'browser' }
+export type ComposedSettings = { assistant: string; model: string }
 
 /** What a provider signs in with, and how to get it. */
 export type Credential = { name: string; instruction: string; url: string }
@@ -85,12 +81,10 @@ export type VoiceConfig = {
   provider: string
   providerName: string
   speech: Speech
-  /** For a provider with `speech: 'browser'`. */
-  recognition: Recognition
+  /** For a provider with `speech: 'service'`: whether the speech service can hear and speak now. */
+  speechReady: boolean
   /** `auto` or a language code. */
   language: string
-  /** For a provider with `speech: 'browser'`. */
-  browserVoices: BrowserVoices
   silenceTimeoutSeconds: number
   maxDurationSeconds: number
 }
@@ -118,8 +112,10 @@ export type Settings = {
   /** Both modes are kept, so switching loses nothing. */
   realtime: RealtimeSettings
   composed: ComposedSettings
-  /** Preferred voices of the browsers, used by a provider with `speech: 'browser'`. */
-  browserVoices: BrowserVoices
+  /** The voice of the speech service per language, used by a provider with `speech: 'service'`. */
+  pokkaVoices: Record<string, string>
+  /** For all voices: a low value sounds even, a high one livelier. */
+  speechTemperature: number
   language: string
   silenceTimeoutSeconds: number
   maxDurationSeconds: number
@@ -151,6 +147,8 @@ export type SettingsView = {
     prices: Record<string, Price>
   }[]
   products: { name: string; enabled: boolean; reachable: boolean }[]
+  /** Whether the speech service can hear and speak now. */
+  speechReady: boolean
 }
 
 export type UsageView = {
@@ -160,12 +158,9 @@ export type UsageView = {
   days: { day: string; product: string; usd: number; conversations: number }[]
 }
 
-/**
- * Why a conversation failed in the browser. The server logs only these codes, never other text.
- * The first five are the names that browsers use for errors of speech recognition.
- */
+/** Why a conversation failed in the browser. The server logs only these codes, never other text. */
 export const FAILURE_CODES = [
-  'not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'network',
-  'no-voice', 'speech-failed', 'model-unavailable', 'recognition-slow', 'turn-refused', 'turn-failed', 'turn-lost', 'connection-lost',
+  'audio-capture', 'speech-unavailable', 'speech-failed', 'speech-slow',
+  'turn-refused', 'turn-failed', 'turn-lost', 'connection-lost',
 ] as const
 export type FailureCode = typeof FAILURE_CODES[number]

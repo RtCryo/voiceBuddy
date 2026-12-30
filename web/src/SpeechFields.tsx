@@ -1,0 +1,132 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { knowsLanguage, MAX_TEMPERATURE, SPEAKING_RATE, SPEECH_VOICES } from '../../shared/speech.ts'
+import { conversationLanguage, languageName, primaryLanguage } from '../../shared/voices.ts'
+import { requestSound } from './api.ts'
+
+type Props = {
+  /** `auto` or a language code, as selected in the form. */
+  language: string
+  voices: Record<string, string>
+  temperature: number
+  /** Whether the speech service can speak now. */
+  ready: boolean
+  errors: { voice?: string; temperature?: string }
+  onVoices: (voices: Record<string, string>) => void
+  onTemperature: (temperature: number) => void
+}
+
+/** The voice of the answers and its temperature, for a provider that homeBuddy speaks for. */
+export function SpeechFields({ language: setting, voices, temperature, ready, errors, onVoices, onTemperature }: Props) {
+  const id = useId()
+  const language = primaryLanguage(conversationLanguage(setting, navigator.language))
+  const known = knowsLanguage(language)
+  const voice = known ? voices[language]! : ''
+  const offered = known ? SPEECH_VOICES[language]! : []
+
+  return (
+    <>
+      <div className="field">
+        {offered.length > 1 ? (
+          <>
+            <label htmlFor={id}>Voice</label>
+            <select id={id} value={voice} aria-invalid={errors.voice !== undefined} aria-describedby={`${id}-voice`}
+              onChange={(event) => onVoices({ ...voices, [language]: event.target.value })}>
+              {offered.map((entry) => <option key={entry} value={entry}>{entry}</option>)}
+            </select>
+          </>
+        ) : (
+          <>
+            <span>Voice</span>
+            <p className="m-0">{known ? voice : 'None'}</p>
+          </>
+        )}
+        <small id={`${id}-voice`}>
+          {!known ? `homeBuddy cannot recognize and speak ${languageName(language)}. Choose another language on the page Conversation.`
+            : offered.length > 1 ? `For answers in ${languageName(language)}.` : `The only voice for ${languageName(language)}.`}
+        </small>
+        {errors.voice && <span className="field-error">{errors.voice}</span>}
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-temperature`}>Temperature: {temperature.toFixed(1)}</label>
+        <input id={`${id}-temperature`} type="range" min="0" max={MAX_TEMPERATURE} step="0.1" value={temperature}
+          aria-invalid={errors.temperature !== undefined} aria-describedby={`${id}-hint`}
+          onChange={(event) => onTemperature(Number(event.target.value))} />
+        <small id={`${id}-hint`}>A low value sounds even, a high one livelier but with more slips. It applies to all voices.</small>
+        {errors.temperature && <span className="field-error">{errors.temperature}</span>}
+      </div>
+      {known && (
+        <div className="col-span-full">
+          {/* A changed value replaces the button, which stops the sample. */}
+          {ready ? <Listen key={`${voice} ${temperature}`} sample={{ language, voice, temperature }} />
+            : <p className="hint">Speech is not available at the moment, because the homeBuddy computer does not answer. The settings can be saved anyway.</p>}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Speaks a text of the server with values that need not be saved. */
+function Listen({ sample }: { sample: { language: string; voice: string; temperature: number } }) {
+  const [playing, setPlaying] = useState(false)
+  const [failure, setFailure] = useState('')
+  const running = useRef<{ controller: AbortController; context: AudioContext }>(undefined)
+
+  const stop = () => {
+    const { current } = running
+    if (!current) return
+    running.current = undefined
+    current.controller.abort()
+    void current.context.close().catch(() => {})
+  }
+  useEffect(() => {
+    const leave = () => {
+      stop()
+      setPlaying(false)
+    }
+    const hide = () => { if (document.visibilityState === 'hidden') leave() }
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('pagehide', leave)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', leave)
+      stop()
+    }
+  }, [])
+
+  async function listen() {
+    // Made by the press, because browsers require that.
+    const own = running.current = { controller: new AbortController(), context: new AudioContext() }
+    const over = (message: string) => {
+      if (running.current !== own) return
+      stop()
+      setPlaying(false)
+      setFailure(message)
+    }
+    setPlaying(true)
+    setFailure('')
+    try {
+      const samples = new Int16Array(await requestSound('/api/settings/speech-sample', sample, own.controller.signal))
+      if (running.current !== own) return
+      const buffer = own.context.createBuffer(1, Math.max(1, samples.length), SPEAKING_RATE)
+      buffer.getChannelData(0).set(Float32Array.from(samples, (value) => value / 32768))
+      const source = own.context.createBufferSource()
+      source.buffer = buffer
+      source.connect(own.context.destination)
+      source.onended = () => over('')
+      source.start()
+    } catch (error) {
+      over(error instanceof Error ? error.message : 'The sample could not be played.')
+    }
+  }
+
+  return (
+    <div className="actions">
+      <button type="button" className="button button-secondary" onClick={() => {
+        if (!playing) return void listen()
+        stop()
+        setPlaying(false)
+      }}>{playing ? 'Stop' : 'Listen'}</button>
+      {failure && <span role="alert" className="field-error">{failure}</span>}
+    </div>
+  )
+}

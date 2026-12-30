@@ -6,6 +6,7 @@ import {
 import type { Metrics } from './metrics.ts'
 import { type Products, type ProductTool, ProductTimeout, ProductUnauthorized, ProductUnavailable } from './mcp.ts'
 import type { TextConversation } from './providers/types.ts'
+import type { SpeechSession } from './speech.ts'
 import { span } from './tracing.ts'
 
 export const CONFIRMATION_SECONDS = 60
@@ -41,6 +42,8 @@ export type Conversation = {
   textTurns: boolean
   /** Holds the conversation's words. Gone once the conversation has ended. */
   text?: TextConversation
+  /** Hears and speaks for `text`, and ends together with it. */
+  speech?: SpeechSession
   textTimer?: ReturnType<typeof setTimeout>
   turn?: { controller: AbortController; done: Promise<void> }
   turns: number
@@ -120,9 +123,10 @@ export class Conversations {
   }
 
   /** Keeps the conversation's words until `forget`, or until `seconds` have passed. */
-  keepText(conversation: Conversation, text: TextConversation, seconds: number) {
+  keepText(conversation: Conversation, text: TextConversation, speech: SpeechSession, seconds: number) {
     conversation.textTurns = true
     conversation.text = text
+    conversation.speech = speech
     conversation.textTimer = setTimeout(() => this.forget(conversation), seconds * 1000)
     conversation.textTimer.unref()
   }
@@ -133,6 +137,8 @@ export class Conversations {
     conversation.turn?.controller.abort()
     conversation.text?.close()
     conversation.text = undefined
+    conversation.speech?.close()
+    conversation.speech = undefined
   }
 
   forgetAll() {

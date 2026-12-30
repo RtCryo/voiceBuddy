@@ -33,16 +33,37 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      # For the test that recognizes speech with the real engine.
-      - name: Fetch the speech recognition files
-        run: node scripts/fetch-asr.mjs
-
       - name: Test
         run: npm test
 
       # Includes the type check of all workspaces.
       - name: Build
         run: npm run build
+
+  speech:
+    name: speech
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: speech
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The version of speech/Dockerfile.
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install the tools
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check && ruff format --check
+
+      - name: Test
+        run: python -m unittest
 
   image:
     name: Image app
@@ -74,8 +95,44 @@ jobs:
           docker exec app wget -q -O /dev/null http://127.0.0.1:8080/healthz
           test "$(docker exec app id -u)" = "1000"
           docker exec app claude --version
-          docker exec app sh -c 'test -f asr/*/LICENSE && test -f asr/*/NOTICE.md && test -f asr/*/fr-de.tzf.gz'
           docker logs app
+
+  image-speech:
+    name: Image speech
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build the image without pushing it
+        uses: docker/build-push-action@v7
+        with:
+          context: speech
+          load: true
+          tags: voicebuddy-speech:ci
+          cache-from: type=gha,scope=speech-ci
+          cache-to: type=gha,mode=max,scope=speech-ci
+
+      - name: Start it without a network, as a non-root user with a read-only file system
+        run: |
+          docker run -d --name speech --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --memory 1536m voicebuddy-speech:ci
+          healthy="import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"
+          for attempt in $(seq 60); do
+            docker exec speech python -c "$healthy" 2>/dev/null && break
+            sleep 2
+          done
+          docker exec speech python -c "$healthy"
+          test "$(docker exec speech id -u)" = "1000"
+          docker exec speech sh -c 'test -f /licenses/NOTICE.md && test -f /licenses/pokka_tts-*/LICENSE && test -f /models/pokka/voices/ATTRIBUTION.md'
+
+      - name: Speak and recognize every language
+        run: |
+          docker exec -i speech python - < speech/check.py
+          docker logs speech
 
   compose:
     name: Compose configuration
@@ -117,7 +174,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [app, image, compose, openspec]
+    needs: [app, speech, image, image-speech, compose, openspec]
     runs-on: ubuntu-latest
     steps:
       - name: Check the results of the needed jobs

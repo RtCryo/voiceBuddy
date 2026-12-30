@@ -1,4 +1,3 @@
-import { automaticVoice, preferredVoice } from '../../shared/voices.ts'
 import { type VoiceApi, voiceApi } from './api.ts'
 import { ConversationController, type Dependencies, type Registration, type View } from './conversation.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './provider/types.ts'
@@ -22,29 +21,26 @@ async function connectProvider(provider: string, events: ConnectionEvents, optio
   throw new Error('Unknown provider')
 }
 
-const speech: Dependencies['speech'] = {
-  supported: (recognition) => 'speechSynthesis' in window && (recognition === 'tinyasr'
-    ? ['WebAssembly', 'Worker', 'AudioContext', 'AudioWorkletNode', 'DecompressionStream'].every((name) => name in window)
-      && navigator.mediaDevices !== undefined && globalThis.crypto?.subtle !== undefined
-    : 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window),
-  // Safari speaks later only if something was spoken during the press.
-  unlock: () => speechSynthesis.speak(new SpeechSynthesisUtterance('')),
-  online: (language, preferred) => {
-    const voices = speechSynthesis.getVoices()
-    return (preferredVoice(voices, language, preferred) ?? automaticVoice(voices, language))?.localService === false
-  },
-}
+const supported: Dependencies['supported'] = (speech) => navigator.mediaDevices?.getUserMedia !== undefined
+  && (speech === 'provider' || ('AudioContext' in window && 'AudioWorkletNode' in window))
 
-/** The engine, its worker, and the model are loaded only for a conversation that uses them. */
-const onDevice: Dependencies['onDevice'] = () => {
+const audio: Dependencies['audio'] = () => {
   const context = new AudioContext()
   void context.resume().catch(() => {})
-  return {
-    load: async (language, signal, progress) =>
-      (await import('./speech/tinyasr.ts')).tinyAsr(context, language, signal, progress),
-    discard: () => void context.close().catch(() => {}),
-  }
+  return context
 }
+
+/**
+ * Without echo cancellation the level of the sound stays true, by which the speech service tells the user
+ * from the loudspeaker.
+ */
+const getMedia: Dependencies['getMedia'] = (speech) => navigator.mediaDevices.getUserMedia({
+  audio: speech === 'provider' ? { echoCancellation: true, noiseSuppression: true }
+    : { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
+})
+
+/** Earlier versions kept files for a recognition on the device, about 70 MB. */
+const removeOldFiles = () => { if ('caches' in window) void caches.delete('homebuddy-voice-asr').catch(() => {}) }
 
 const consent: Dependencies['consent'] = {
   given: (recipients) => {
@@ -76,10 +72,10 @@ export class HomebuddyVoice extends HTMLElement {
     this.#api = this.overrides.api ?? voiceApi(options.getToken)
     this.#controller = new ConversationController(options, {
       connect: connectProvider,
-      getMedia: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
+      getMedia,
       consent,
-      speech,
-      onDevice,
+      supported,
+      audio,
       ...this.overrides,
       api: this.#api,
       render: (view) => this.#render(view),
@@ -92,6 +88,7 @@ export class HomebuddyVoice extends HTMLElement {
     window.addEventListener('pagehide', this.#leave)
     document.addEventListener('visibilitychange', this.#visibility)
     if (this.#options) this.#watch()
+    removeOldFiles()
   }
 
   disconnectedCallback() {
@@ -186,15 +183,11 @@ export class HomebuddyVoice extends HTMLElement {
 }
 
 /** Names everyone who receives something of the conversation. */
-function noticeText({ providerName, browserSpeech, onDeviceMegabytes, onlineVoice }: View) {
-  const text = `The text and the data the assistant looks up are sent to ${providerName}.`
-  const speech = browserSpeech
-    ? `When you talk to the assistant, your browser turns your speech into text and may send the audio to its manufacturer. ${text}`
-    : onDeviceMegabytes
-      ? 'When you talk to the assistant, your speech is turned into text on this device, and the audio stays here. '
-        + `Before the first conversation the device loads about ${onDeviceMegabytes} MB for this. ${text}`
-      : `When you talk to the assistant, your speech and the data it looks up are sent to ${providerName}.`
-  return onlineVoice ? `${speech} The voice that answers works online: the text of the answers may be sent to its maker.` : speech
+function noticeText({ providerName, homeSpeech }: View) {
+  return homeSpeech
+    ? 'When you talk to the assistant, the audio goes to the homeBuddy computer at your home. It turns your speech into text, '
+      + `stores none of the audio, and sends it to nobody. The text and the data the assistant looks up are sent to ${providerName}.`
+    : `When you talk to the assistant, your speech and the data it looks up are sent to ${providerName}.`
 }
 
 /** The settings web service: voice.<domain> next to the product's own host. */

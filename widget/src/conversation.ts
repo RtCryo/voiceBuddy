@@ -1,9 +1,8 @@
-import { ASR_LANGUAGES, downloadMegabytes } from '../../shared/asr.ts'
+import { knowsLanguage } from '../../shared/speech.ts'
 import { CANCEL_TOOL, type Confirmation, END_TOOL, type FailureCode, type PageAction, type ToolCall, type Usage, type VoiceConfig } from '../../shared/types.ts'
-import { type BrowserVoices, recognitionLanguage } from '../../shared/voices.ts'
+import { conversationLanguage, languageName, primaryLanguage } from '../../shared/voices.ts'
 import { ApiError, type VoiceApi } from './api.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './provider/types.ts'
-import type { Recognizer } from './speech/recognizer.ts'
 
 export type State = 'idle' | 'notice' | 'connecting' | 'listening' | 'speaking' | 'working' | 'ended' | 'error'
 
@@ -16,12 +15,8 @@ export type View = {
   /** Show a link to the settings web service. */
   settingsLink: boolean
   providerName: string
-  /** The browser turns speech into text for this provider. */
-  browserSpeech: boolean
-  /** Speech is turned into text on the device, after loading this many megabytes. */
-  onDeviceMegabytes: number
-  /** The voice that answers works online. */
-  onlineVoice: boolean
+  /** The homeBuddy computer hears and speaks for this provider. */
+  homeSpeech: boolean
   confirmation: Confirmation | null
 }
 
@@ -38,16 +33,11 @@ export type Registration = {
 export type Dependencies = {
   api: VoiceApi
   connect: (provider: string, events: ConnectionEvents, options: ConnectionOptions) => Promise<ProviderConnection>
-  getMedia: () => Promise<MediaStream>
-  /** The speech functions of the browser. */
-  speech: {
-    supported(recognition: VoiceConfig['recognition']): boolean
-    unlock(): void
-    /** Whether the voice that would answer works online. */
-    online(language: string, preferred: BrowserVoices): boolean
-  }
+  getMedia: (speech: VoiceConfig['speech']) => Promise<MediaStream>
+  /** Whether the browser lets this page record, and play sound for this kind of provider. */
+  supported: (speech: VoiceConfig['speech']) => boolean
   /** Called during a press, because browsers allow audio only then. */
-  onDevice: () => OnDevice
+  audio: () => AudioContext
   /** An agreement holds for one set of recipients. */
   consent: { given(recipients: string): boolean; give(recipients: string): void }
   render: (view: View) => void
@@ -59,12 +49,6 @@ const END_MESSAGES: Partial<Record<EndReason, string>> = {
   connection: 'The connection was lost.',
   duration: 'The time limit of a conversation was reached.',
   error: 'Voice control stopped because of an error.',
-}
-
-/** Recognition on the device, before it is loaded. */
-export type OnDevice = {
-  load(language: string, signal: AbortSignal, progress: (share: number) => void): Promise<Recognizer>
-  discard(): void
 }
 
 const MICROPHONE_BLOCKED = 'The microphone is blocked. Allow it for this site in your browser, then press again.'
@@ -80,18 +64,16 @@ export class ConversationController {
   readonly #options: Registration
   readonly #deps: Dependencies
   #view: View = {
-    state: 'idle', message: '', settingsLink: false, providerName: '', browserSpeech: false,
-    onDeviceMegabytes: 0, onlineVoice: false, confirmation: null,
+    state: 'idle', message: '', settingsLink: false, providerName: '', homeSpeech: false,
+    confirmation: null,
   }
   /** Changes with every start and end, so late answers of an earlier conversation are dropped. */
   #generation = 0
   #config?: VoiceConfig
   #connection?: ProviderConnection
   #media?: MediaStream
-  /** Recognition on the device: prepared by the press, then loading, then loaded. */
-  #onDevice?: OnDevice
-  #loading?: AbortController
-  #recognizer?: Recognizer
+  /** Plays and records for a provider without speech of its own. */
+  #audio?: AudioContext
   /** The recipients that the notice names. */
   #recipients = ''
   #session?: string
@@ -116,26 +98,18 @@ export class ConversationController {
     return this.#view
   }
 
-  /** Known before the first press, because some browsers only speak if the press itself started it. */
+  /** Known before the first press, because browsers only play sound if the press itself started it. */
   prepare(config: VoiceConfig) {
     this.#config = config
   }
 
-  #unlockSpeech() {
-    const config = this.#config
-    if (config?.speech !== 'browser' || !this.#deps.speech.supported(config.recognition)) return
-    this.#deps.speech.unlock()
-    if (config.recognition === 'tinyasr') this.#onDevice ??= this.#deps.onDevice()
+  #openAudio() {
+    if (this.#config?.speech === 'service' && this.#deps.supported('service')) this.#audio ??= this.#deps.audio()
   }
 
-  #discardOnDevice() {
-    this.#onDevice?.discard()
-    this.#onDevice = undefined
-  }
-
-  /** The language that the device recognizes and speaks. */
-  #language() {
-    return recognitionLanguage(this.#config!.language, navigator.language)
+  #closeAudio() {
+    void this.#audio?.close().catch(() => {})
+    this.#audio = undefined
   }
 
   get active() {
@@ -148,14 +122,14 @@ export class ConversationController {
   }
 
   #fail(message: string, settingsLink = false) {
-    this.#discardOnDevice()
+    this.#closeAudio()
     this.#set({ state: 'error', message, settingsLink, confirmation: null })
   }
 
   async press(): Promise<void> {
     if (this.active) return this.end('button')
     if (this.#view.state === 'notice') return
-    this.#unlockSpeech()
+    this.#openAudio()
     const generation = ++this.#generation
     this.#set({ state: 'connecting', message: '', settingsLink: false })
     let config
@@ -171,32 +145,25 @@ export class ConversationController {
     if (!config.enabled) return this.#fail('Voice control is switched off.')
     if (!config.configured) return this.#fail('Voice control is not set up yet.', true)
     if (config.limitReached) return this.#fail(END_MESSAGES.limit!, true)
-    const composed = config.speech === 'browser'
-    const onDevice = composed && config.recognition === 'tinyasr'
-    if (composed && !this.#deps.speech.supported(config.recognition)) {
-      return this.#fail(onDevice ? 'This browser cannot recognize speech on the device.'
-        : `This browser has no speech recognition, so it cannot be used with ${config.providerName}.`, true)
-    }
-    const language = this.#language().split('-')[0]!
-    if (onDevice && !(language in ASR_LANGUAGES)) {
-      const name = new Intl.DisplayNames('en', { type: 'language' }).of(language)
-      return this.#fail(`Recognition on the device does not know ${name}. Change the voice settings.`, true)
-    }
-    if (!onDevice) this.#discardOnDevice()
-    const onlineVoice = composed && this.#deps.speech.online(this.#language(), config.browserVoices)
-    this.#recipients = [config.provider, ...(onDevice ? ['tinyasr'] : []), ...(onlineVoice ? ['online-voice'] : [])].join('+')
-    if (!this.#deps.consent.given(this.#recipients)) {
-      return this.#set({
-        state: 'notice', providerName: config.providerName, browserSpeech: composed && !onDevice,
-        onDeviceMegabytes: onDevice ? downloadMegabytes(language) : 0, onlineVoice,
-      })
-    }
+    if (!this.#deps.supported(config.speech)) return this.#fail('This browser cannot record or play sound on this page.')
+    const homeSpeech = config.speech === 'service'
+    if (homeSpeech) {
+      if (!config.speechReady) return this.#fail('Speech is not available at the moment, because the homeBuddy computer does not answer.')
+      const language = primaryLanguage(conversationLanguage(config.language, navigator.language))
+      if (!knowsLanguage(language))
+        return this.#fail(`homeBuddy cannot recognize and speak ${languageName(language)}. Change the voice settings.`, true)
+    } else this.#closeAudio()
+    // The settings may have changed since the page was opened.
+    this.#openAudio()
+    this.#recipients = homeSpeech ? `${config.provider}+homebuddy` : config.provider
+    if (!this.#deps.consent.given(this.#recipients))
+      return this.#set({ state: 'notice', providerName: config.providerName, homeSpeech })
     await this.#start(generation)
   }
 
   async agree(): Promise<void> {
     if (this.#view.state !== 'notice' || !this.#config) return
-    this.#unlockSpeech()
+    this.#openAudio()
     this.#deps.consent.give(this.#recipients)
     const generation = ++this.#generation
     this.#set({ state: 'connecting' })
@@ -205,51 +172,22 @@ export class ConversationController {
 
   decline() {
     if (this.#view.state !== 'notice') return
-    this.#discardOnDevice()
+    this.#closeAudio()
     this.#set({ state: 'idle' })
-  }
-
-  /** Loads the recognition on the device. False when the conversation cannot go on. */
-  async #load(generation: number): Promise<boolean> {
-    const onDevice = this.#onDevice ?? this.#deps.onDevice()
-    this.#onDevice = undefined
-    const loading = this.#loading = new AbortController()
-    let shown = -1
-    try {
-      const recognizer = await onDevice.load(this.#language().split('-')[0]!, loading.signal, (share) => {
-        const percent = Math.floor(share * 100)
-        if (generation !== this.#generation || percent === shown) return
-        shown = percent
-        this.#set({ message: `Loading speech recognition… ${percent} %` })
-      })
-      if (generation !== this.#generation) {
-        recognizer.stop()
-        return false
-      }
-      this.#recognizer = recognizer
-      this.#set({ message: '' })
-      return true
-    } catch {
-      onDevice.discard()
-      if (generation === this.#generation) this.#fail('Speech recognition could not be loaded.')
-      return false
-    }
   }
 
   async #start(generation: number) {
     const config = this.#config!
-    let media: MediaStream | undefined
+    let media: MediaStream
     try {
-      if (config.speech === 'provider') media = await this.#deps.getMedia()
-    } catch {
+      media = await this.#deps.getMedia(config.speech)
+    } catch (error) {
       if (generation === this.#generation)
-        this.#fail(MICROPHONE_BLOCKED)
+        this.#fail((error as Error).name === 'NotFoundError' ? 'No microphone was found.' : MICROPHONE_BLOCKED)
       return
     }
-    if (generation !== this.#generation) return media && stopTracks(media)
+    if (generation !== this.#generation) return stopTracks(media)
     this.#media = media
-    // After the notice, and before the microphone and the session.
-    if (config.speech === 'browser' && config.recognition === 'tinyasr' && !await this.#load(generation)) return
     this.#startedAt = this.#now()
     this.#usageSeq = 0
     this.#working = 0
@@ -266,18 +204,21 @@ export class ConversationController {
         if (generation === this.#generation) void this.end(message === undefined ? 'connection' : 'error', message, code)
       },
     }
+    const { api } = this.#deps
+    const signedIn = async <T>(request: Promise<T>) => {
+      try {
+        return await request
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401 && generation === this.#generation) this.#signedOut()
+        throw error
+      }
+    }
     const options: ConnectionOptions = {
-      language: config.language,
-      browserVoices: config.browserVoices,
-      recognizer: this.#recognizer,
-      turn: async (input, signal) => {
-        try {
-          return await this.#deps.api.turn(this.#session!, input, signal)
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 401 && generation === this.#generation) this.#signedOut()
-          throw error
-        }
-      },
+      language: conversationLanguage(config.language, navigator.language),
+      audio: this.#audio,
+      turn: (input, signal) => signedIn(api.turn(this.#session!, input, signal)),
+      hear: (piece, sound, signal) => signedIn(api.hear(this.#session!, piece, sound, signal)),
+      speak: (text, signal) => signedIn(api.speak(this.#session!, text, signal)),
     }
     try {
       const connection = await this.#deps.connect(config.provider, events, options)
@@ -328,8 +269,13 @@ export class ConversationController {
     // A result message stays until the conversation moves on.
     if (state !== this.#view.state) this.#set({ state, message: '' })
     clearTimeout(this.#silence)
+    this.#silence = undefined
     if (state === 'listening' && !this.#userSpeaking && !this.#view.confirmation) {
-      this.#silence = setTimeout(() => void this.end('silence'), this.#config!.silenceTimeoutSeconds * 1000)
+      const timer = this.#silence = setTimeout(async () => {
+        // The user may have begun to speak a moment ago. Then the timer is no longer the current one.
+        await this.#connection?.examined?.()
+        if (this.#silence === timer) void this.end('silence')
+      }, this.#config!.silenceTimeoutSeconds * 1000)
     }
   }
 
@@ -454,17 +400,14 @@ export class ConversationController {
 
   #release() {
     clearTimeout(this.#silence)
+    this.#silence = undefined
     clearTimeout(this.#duration)
     clearTimeout(this.#confirmTimer)
     clearTimeout(this.#lastWords)
     clearInterval(this.#watch)
     if (this.#media) stopTracks(this.#media)
     this.#connection?.close()
-    this.#loading?.abort()
-    this.#recognizer?.stop()
-    this.#discardOnDevice()
-    this.#loading = undefined
-    this.#recognizer = undefined
+    this.#closeAudio()
     this.#media = undefined
     this.#connection = undefined
   }

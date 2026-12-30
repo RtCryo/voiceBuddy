@@ -1,10 +1,10 @@
-import type { BrowserVoices } from '../../../shared/voices.ts'
-import type { Recognizer } from '../speech/recognizer.ts'
 import type { Connection, FailureCode, Offer, ToolCall, ToolDefinition, TurnEvent, TurnInput, Usage } from '../../../shared/types.ts'
+import type { Hear } from '../speech/service-recognizer.ts'
+import type { Speak } from '../speech/speaker.ts'
 
 export type ConnectionEvents = {
   state(state: 'listening' | 'speaking'): void
-  /** True while the user talks, or waits for the first words of an answer. */
+  /** True while somebody seems to be speaking, or the user waits for an answer. */
   userSpeaking(active: boolean): void
   /** All tool calls of one response together. */
   toolCalls(calls: ToolCall[]): void
@@ -17,27 +17,31 @@ export type ConnectionEvents = {
 
 /** What a provider may need besides the events. */
 export type ConnectionOptions = {
-  /** `auto` or a language code from the settings. */
+  /** The language of the conversation, as a tag with a region. */
   language: string
-  /** Preferred voices for a provider that speaks with the browser. */
-  browserVoices?: BrowserVoices
-  /** Recognition on the device, already loaded. Without it, a provider of text uses the browser's. */
-  recognizer?: Recognizer
+  /** For a provider without speech of its own; created by the press, because browsers require that. */
+  audio?: AudioContext
+  /** Sends sound of the open conversation to the speech service. */
+  hear: Hear
+  /** Gets a sentence from the speech service. */
+  speak: Speak
   /** Sends one turn of the open conversation. Resolves once voiceBuddy has accepted the input. */
   turn(input: TurnInput[], signal: AbortSignal): Promise<AsyncIterable<TurnEvent>>
 }
 
 /** Browser half of the provider contract. */
 export interface ProviderConnection {
-  /**
-   * `open` sends the offer to voiceBuddy and returns the provider's answer. There is no `media` for a
-   * provider that relies on the browser's speech functions, because these open the microphone.
-   */
-  connect(media: MediaStream | undefined, open: (offer: Offer) => Promise<Connection>): Promise<void>
+  /** `open` sends the offer to voiceBuddy and returns the provider's answer. */
+  connect(media: MediaStream, open: (offer: Offer) => Promise<Connection>): Promise<void>
   updateTools(tools: ToolDefinition[]): void
   sendToolResult(callId: string, output: unknown): void
   /** Tells the model something that happened on screen. */
   notify(text: string): void
   requestReply(): void
+  /**
+   * Resolves when everything the user has said until now has been reported by `userSpeaking`. Without
+   * it, the reports come at once.
+   */
+  examined?(): Promise<void>
   close(): void
 }
