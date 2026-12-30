@@ -15,6 +15,8 @@
 - Reviewing a new record before it is stored: [add-review-confirmation](../openspec/changes/archive/2026-12-30-add-review-confirmation/proposal.md)
   ([design](../openspec/changes/archive/2026-12-30-add-review-confirmation/design.md), [tasks](../openspec/changes/archive/2026-12-30-add-review-confirmation/tasks.md),
   [guide](connecting-a-product.md#critical-or-review))
+- Asking again after an unclear answer: [ask-again-after-unclear-answer](../openspec/changes/archive/2026-12-30-ask-again-after-unclear-answer/proposal.md)
+  ([design and findings](../openspec/changes/archive/2026-12-30-ask-again-after-unclear-answer/design.md), [tasks](../openspec/changes/archive/2026-12-30-ask-again-after-unclear-answer/tasks.md))
 - The settings pages in the style that all products share: [adopt-calendar-ui-style](../openspec/changes/archive/2026-12-30-adopt-calendar-ui-style/proposal.md)
   ([design](../openspec/changes/archive/2026-12-30-adopt-calendar-ui-style/design.md), [tasks](../openspec/changes/archive/2026-12-30-adopt-calendar-ui-style/tasks.md),
   [UI reference](../web/DESIGN_SYSTEM.md))

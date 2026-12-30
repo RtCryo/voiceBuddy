@@ -6,10 +6,17 @@ export type ConnectionEvents = {
   state(state: 'listening' | 'speaking'): void
   /** True while somebody seems to be speaking, or the user waits for an answer. */
   userSpeaking(active: boolean): void
-  /** What the user said has become a turn. `startedAt` is when it began, in the time of `performance.now()`. */
-  said(startedAt: number): void
-  /** The user seems to have said a lone "stop", or something about a review that no turn carries. */
-  objected(): void
+  /**
+   * What the user said has become a turn. `startedAt` is when it began, in the time of `performance.now()`.
+   * `answer`: whether the words agree with an open review. A provider that hears itself gives no words to
+   * judge and leaves it out.
+   */
+  said(startedAt: number, answer?: 'yes' | 'no' | 'other'): void
+  /**
+   * The user seems to have said a lone "stop", or something about a review that no turn carries. `unclear`:
+   * it was not a stop word, so the user has to be asked.
+   */
+  objected(unclear: boolean): void
   /** All tool calls of one response together. */
   toolCalls(calls: ToolCall[]): void
   usage(usage: Usage): void
@@ -44,6 +51,8 @@ export interface ProviderConnection {
   /** Tells the model something that happened on screen. */
   notify(text: string): void
   requestReply(): void
+  /** Speaks a fixed sentence without the model. Only where homeBuddy speaks. */
+  say?(sentence: string): void
   /**
    * Resolves when everything the user has said until now has been reported by `userSpeaking`. Without
    * it, the reports come at once.

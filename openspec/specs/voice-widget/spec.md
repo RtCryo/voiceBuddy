@@ -111,9 +111,11 @@ Before the notice, the microphone, and a session, the widget SHALL check that th
 ### Requirement: A review is decided by voice, press, or time
 For a review, the confirmation window SHALL have the initial focus on **Confirm** and SHALL show how many seconds remain until it confirms by itself. The countdown SHALL be 15 seconds. It SHALL run only while neither the user nor the assistant speaks and no action runs, and SHALL start again from 15 seconds after each interruption. The user SHALL count as speaking from the beginning of the speech until its words are recognized or it is dropped as noise. Before the countdown confirms, the widget SHALL make sure that all sound recorded until then has been examined; if this fails, nothing SHALL be confirmed. Assistive technology SHALL be told once about the countdown, not every second.
 
-When the countdown ends, or the user presses Confirm, the widget SHALL close the window, confirm once, and have the assistant say the result; once the daily limit is reached, the status line alone SHALL show it. When the model calls `confirm_actions`, the widget SHALL confirm a review only if the user has said something that began after the window opened, and SHALL never confirm a critical action this way. While a review is open, a single spoken word, however short, SHALL count as an answer, also while the assistant speaks, and so SHALL a phrase with a refusal whose words are not the assistant's. The assistant's own voice in the microphone, even when misheard, SHALL NOT count as one. After the daily limit is reported, once the user has said something about a review, only a press SHALL confirm it. In the all-in-one mode the widget SHALL confirm by time only while the connection to the provider is up.
+When the countdown ends, or the user presses Confirm, the widget SHALL close the window, confirm once, and have the assistant say the result; once the daily limit is reached, the status line alone SHALL show it. When the model calls `confirm_actions`, the widget SHALL confirm a review only if the user has said something that began after the window opened, and SHALL never confirm a critical action this way. In the composed mode the latest words since then that agree or refuse SHALL in addition agree: they hold a word of agreement of one of the five languages and no refusal, "but", or stop word. A word that the assistant has just said SHALL NOT count, and a phrase that began while the assistant was heard, was not spoken nearby, and repeats it, or reaches a microphone that has picked up the loudspeaker, SHALL NOT agree. While a review is open, a single spoken word, however short, SHALL count as an answer, also while the assistant speaks, and so SHALL a phrase with a refusal whose words are not the assistant's. The assistant's own voice in the microphone, even when misheard, SHALL NOT count as one. In the all-in-one mode the widget SHALL confirm by time only while the connection to the provider is up.
 
-In the composed mode time SHALL no longer confirm a review once a lone stop word of the user is recognized while it is open, whether or not it becomes a turn, or once the user's speech about it that may refuse it is dropped. The widget SHALL then show that it waits for a press, and a press or a later spoken yes SHALL still confirm, and a spoken no or **Cancel** SHALL still discard. The window SHALL stay open, and the next window SHALL count down again. The assistant's own voice SHALL NOT have this effect where it can be told apart, and critical actions SHALL NOT be affected. In the all-in-one mode, where the widget has no words, the instructions SHALL tell the assistant to take a lone stop word as a refusal.
+Once something was noticed from the user while a review is open, time SHALL NOT confirm it any more: words that became a turn, a lone stop word, a dropped phrase that may be the user's, or a phrase with audible sound and no words. The same SHALL hold for a window that opens while such a thing was noticed. The widget SHALL then show that it waits for a press, and a press or a spoken yes SHALL still confirm, and a spoken no or **Cancel** SHALL still discard. A phrase that holds no sound worth a text, and the assistant's own voice where it can be told apart, SHALL NOT have this effect, and critical actions SHALL NOT be affected. In the all-in-one mode, where the widget has no words, committed speech of the user SHALL have this effect, and the instructions SHALL tell the assistant to take a lone stop word as a refusal.
+
+In the composed mode, when what was noticed is no lone stop word and no turn, the widget SHALL ask aloud, without a request to the model, that it did not understand and whether to save, in the language of the conversation, once nothing is said or run, and SHALL tell the model with the next turn what was asked. When the model ends the conversation on request and a noticed review is still open, the widget SHALL ask this too. It SHALL ask at most once for a window, SHALL NOT ask when a turn has already made the model the one that asks, and SHALL NOT ask after the daily limit. A corrected record is a new window with its own countdown.
 
 #### Scenario: Time runs out
 - **WHEN** 15 seconds pass in silence after the assistant has asked
@@ -121,7 +123,7 @@ In the composed mode time SHALL no longer confirm a review once a lone stop word
 
 #### Scenario: User speaks
 - **WHEN** the user speaks with 3 seconds left and the assistant answers a question about the appointment
-- **THEN** the countdown stops, and starts again at 15 after the answer
+- **THEN** the countdown stops for good, and a spoken yes or a press saves
 
 #### Scenario: No in the last second
 - **WHEN** the user begins to say "нет" with one second left, and the text is ready only two seconds later
@@ -162,6 +164,26 @@ In the composed mode time SHALL no longer confirm a review once a lone stop word
 #### Scenario: Stop in the assistant's own words
 - **WHEN** the question contains "Moment" and the microphone picks it up
 - **THEN** the countdown is not held by it
+
+#### Scenario: Noise without a phrase
+- **WHEN** a sound opens a phrase that holds too little for a text
+- **THEN** the countdown starts again and stores after 15 seconds
+
+#### Scenario: Refusal that cannot be understood
+- **WHEN** the user says a short word with two seconds left, and the service can turn it into no word
+- **THEN** nothing is stored by time, and the assistant asks once whether to save
+
+#### Scenario: Second unclear answer
+- **WHEN** after the question another phrase cannot be understood
+- **THEN** nothing is asked again, and the window waits for a yes or a press
+
+#### Scenario: Yes after the question
+- **WHEN** the user says "Да" after the question and the model calls `confirm_actions`
+- **THEN** the record is stored once
+
+#### Scenario: Question heard back
+- **WHEN** the assistant's question is transcribed as the user's words and the model calls `confirm_actions`
+- **THEN** nothing is confirmed
 
 #### Scenario: Short remark that is dropped
 - **WHEN** the user says "leave it" over the question, the usual rules drop it, and the microphone has not picked up the assistant

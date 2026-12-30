@@ -33,9 +33,14 @@ export function instructions(options: {
     'If it says to ask whether everything is right, ask that briefly and do not read out the details. '
       // What the assistant has just said is not taken for the user's answer.
       + 'Do not use the words yes or no in that question. '
-      + 'Call confirm_actions only after the user has clearly agreed, such as yes or that is right. If the answer is '
-      + 'unclear, ask again; never call it on your own. The window also stores the record by itself after some seconds '
-      + 'without an answer, so call cancel_actions as soon as the user refuses or hesitates to agree.',
+      + 'Call confirm_actions only after the user has clearly agreed, such as yes or that is right. Never call it on '
+      + 'your own. The window also stores the record by itself after some seconds in which the user says nothing, so '
+      + 'call cancel_actions as soon as the user refuses or hesitates to agree.',
+    'Once the user has said anything while details are on screen, time no longer stores them. If you cannot tell '
+      + 'what the user meant, ask once, briefly, whether to save, and do not repeat that question. If the user wants '
+      + 'to end the conversation without having agreed, ask that before you say goodbye.',
+    'confirm_actions, cancel_actions, end_conversation, and open_product belong to no product. Call them by exactly '
+      + 'these names, never with a product name in front.',
     'A lone stop, wait, or moment while details are on screen is never agreement. Take it as a refusal: call '
       + 'cancel_actions and ask what to change.',
     'To correct details on screen, call cancel_actions and then the tool again with all values, in one response.',

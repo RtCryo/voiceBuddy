@@ -51,11 +51,22 @@ async function callTools(...names) {
   result()
 }
 
+/** A name that is not offered: Claude Code answers it itself and goes on, and Claude tries again. */
+async function inventName() {
+  for (const name of ['calendarbuddy__cancel_actions']) {
+    start()
+    emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `toolu_${++id}`, name: `mcp__voice__${name}`, input: {} }] } })
+    stop('tool_use')
+  }
+  return callTools('cancel_actions')
+}
+
 async function answer(words) {
   history.push(...words)
   const last = words.at(-1)
   if (last === 'two tools') return callTools('calendarbuddy__find_appointments', 'calendarbuddy__create_appointment')
   if (last === 'other product') return callTools('open_product')
+  if (last === 'invented name') return inventName()
   if (last === 'sign-in') {
     emit({ type: 'assistant', error: 'authentication_failed', message: { content: [] } })
     return result(true)

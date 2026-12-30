@@ -165,6 +165,18 @@ describe('the last second with OpenAI', () => {
     expect(world.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'rev-1', true, 'timeout')
   })
 
+  it('never stores by time once the user has spoken, and asks nothing itself', async () => {
+    const { world, controller, receive } = await open()
+    await pass(3000)
+    receive('input_audio_buffer.speech_started')
+    receive('input_audio_buffer.speech_stopped')
+    receive('input_audio_buffer.committed')
+    receive('response.done', { response: { output: [] } })
+    await pass(120_000)
+    expect(world.api.confirm).not.toHaveBeenCalled()
+    expect(controller.view).toMatchObject({ confirmation: review, countdown: 'manual' })
+  })
+
   it.each([14_500, 15_500])('stores nothing when the beginning of speech is reported after %i ms', async (at) => {
     const { world, controller, receive } = await open()
     await pass(at)

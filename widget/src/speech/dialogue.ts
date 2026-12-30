@@ -3,11 +3,14 @@
 import type { FailureCode } from '../../../shared/types.ts'
 import type { Recognizer, Result } from './recognizer.ts'
 import type { Speaker } from './speaker.ts'
-import { alike, isStopWord, news, repeats, withoutLateEcho, wordsOf } from './text.ts'
+import { alike, answerOf, isStopWord, news, repeats, withoutLateEcho, wordsOf } from './text.ts'
 
 export type DialogueEvents = {
-  /** The user has finished. `interrupted` is the sentence of the assistant that was cut off. */
-  turn(words: string, startedAt: number, interrupted?: string): void
+  /**
+   * The user has finished. `interrupted` is the sentence of the assistant that was cut off. `answer` is
+   * what the words say about an open review.
+   */
+  turn(words: string, startedAt: number, interrupted: string | undefined, answer: ReturnType<typeof answerOf>): void
   /** Whether an answer to a review is awaited. Then a single word counts, however short. */
   awaiting(): boolean
   /** An answer is being fetched or its actions are running. */
@@ -16,9 +19,10 @@ export type DialogueEvents = {
   interrupted(): void
   /**
    * The user seems to have said a lone stop word, or something about an open review that no turn carries.
-   * It may have been a refusal, so time must not store anything.
+   * It may have been a refusal, so time must not store anything. `unclear`: it was no stop word, so the
+   * user has to be asked what was meant.
    */
-  objected(): void
+  objected(unclear: boolean): void
   /** Somebody seems to be speaking. It may be noise or the loudspeaker. */
   hearing(active: boolean): void
   /** Hearing is no longer possible. */
@@ -64,7 +68,7 @@ export class Dialogue {
         // The final text of a stop never came.
         if (!active && this.#stopping !== undefined) {
           this.#stopping = undefined
-          this.#events.objected()
+          this.#events.objected(false)
         }
         this.#events.hearing(active)
       },
@@ -88,12 +92,12 @@ export class Dialogue {
     if (stopping) this.#stopping = undefined
     const reply = this.#reply(result)
     const words = reply ?? this.#withoutAssistant(result)
-    if (!words) return stopping ? this.#events.objected() : this.#dropped(result)
+    if (!words) return stopping ? this.#events.objected(false) : this.#dropped(result)
     const list = wordsOf(words)
     const onlyStop = list.every((word) => isStopWord(word, result.nearby))
     if (this.#speaker.answering || this.#events.busy()) {
       // Noise must not stop an answer, whether it is being spoken or still awaited.
-      if (!reply && list.length < 2 && !onlyStop) return stopping ? this.#events.objected() : this.#dropped(result)
+      if (!reply && list.length < 2 && !onlyStop) return stopping ? this.#events.objected(false) : this.#dropped(result)
       if (!result.final && onlyStop) this.#stopping = result.phrase
       this.#stoppedBy = result.phrase
       this.#interruptedSentence = this.#speaker.sentence ?? this.#interruptedSentence
@@ -103,12 +107,23 @@ export class Dialogue {
     if (!result.final) return
     // "Stop" alone needs no answer, nor does repeating it. The next turn still says what was interrupted.
     if (onlyStop && (this.#stoppedBy === result.phrase || this.#interruptedSentence || this.#speaker.heardSince(result.startedAt)))
-      return this.#events.objected()
+      return this.#events.objected(false)
     const interrupted = this.#interruptedSentence
     this.#interruptedSentence = undefined
     // In silence "stop" is a turn, but the assistant may only ask back, and time would go on.
-    if (onlyStop) this.#events.objected()
-    this.#events.turn(words, result.startedAt, interrupted)
+    if (onlyStop) this.#events.objected(false)
+    this.#events.turn(words, result.startedAt, interrupted, this.#answer(words, result))
+  }
+
+  /**
+   * What a turn says about an open review. A phrase that began while the assistant was heard, and was not
+   * spoken nearby, does not agree if the microphone hears the loudspeaker or if the phrase repeats the
+   * assistant: it may be the assistant's own voice.
+   */
+  #answer(words: string, { text, startedAt, nearby }: Result) {
+    const answer = answerOf(words, this.#speaker.heardSince(startedAt - ECHO_TAIL_MS))
+    const during = this.#speaker.heardSince(startedAt)
+    return answer === 'yes' && !nearby && during && (this.#echoHeard || repeats(text, during)) ? 'other' : answer
   }
 
   /**
@@ -132,9 +147,10 @@ export class Dialogue {
   }
 
   /**
-   * A phrase that makes no turn while a review is open. It counts as the user's if it holds a refusal or a
-   * stop word of its own, or words of its own and was spoken nearby, or if all of its words are the user's
-   * on a device whose microphone has not picked up the assistant.
+   * A phrase that makes no turn while a review is open, also one that the service could turn into no word.
+   * It counts as the user's if it was spoken nearby or began while the assistant was silent, if it holds a
+   * refusal or a stop word of its own, or if all of it may be the user's on a device whose microphone has
+   * not picked up the assistant.
    */
   #dropped({ text, startedAt, nearby, echo, final }: Result) {
     if (!final || !this.#events.awaiting()) return
@@ -145,8 +161,11 @@ export class Dialogue {
     const against = (word: string) => REFUSALS.has(word) || isStopWord(word, nearby)
     // Nearby, the loudspeaker is silenced, so the words are the user's even if the assistant said them.
     const refused = (nearby ? words : foreign).some(against)
-    const own = !this.#echoHeard && foreign.length === words.length && foreign.some((word) => word.length > 2)
-    if (refused || (foreign.length && (nearby || own))) this.#events.objected()
+    const silent = !this.#speaker.heardSince(startedAt)
+    const own = !this.#echoHeard && foreign.length === words.length
+      && (!words.length || foreign.some((word) => word.length > 2))
+    if (refused || nearby || silent || own)
+      this.#events.objected(!words.length || !words.every((word) => isStopWord(word, nearby)))
   }
 
   /** The words of the user in a text that may also contain those of the loudspeaker. */

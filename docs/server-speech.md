@@ -16,6 +16,11 @@ Docker can keep a container out of swap only if the kernel of its host supports 
 effect, and a computer short of memory may swap sound and words to its disk. Only turning swap off on the host,
 in WSL with `swap=0` in `.wslconfig`, prevents that there.
 
+The recognition gets a phrase with 0.32 s before the first and after the last audible sound: with a second of
+silence around it, a short word such as "no" was often turned into nothing or into other words. A phrase with
+at least 0.24 s of audible sound and no word is told to the widget with an empty text, so that a review can
+tell that something was said.
+
 ## What it needs
 
 - About 1.4 GiB of memory (limited to 1.5 GiB), and up to six threads. A computer that is busy with something
