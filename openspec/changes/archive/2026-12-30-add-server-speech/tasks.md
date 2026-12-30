@@ -10,6 +10,7 @@ Work on the branch `add-server-speech`. Docker runs, downloads, and conversation
 - [x] 1.4 Verify with the real engines that the recorded test sentences of all five languages are recognized, that every offered voice speaks its language, and that a closed request frees the engine within one second.
 - [x] 1.5 Add the container to `docker-compose.yml` with limits, health check, and the hardening of the others, on `voicebuddy-backend` only. Verify the Compose file and that `voicebuddy-app` starts without the service.
 - [ ] 1.6 Extend the CI and release workflows and Renovate to the second image, with lint and tests of `speech/`. Verify in a pull request run that both images are built.
+  - Open at the time of archiving: only a pull request run can check it, and the pull request is opened after the archive.
 - [x] 1.7 Write `docs/server-speech.md` (files, updating, licenses, processor requirement, adding a voice) and link it in `docs/README.md`. Verify the documented commands by running them.
 
 ## 2. voiceBuddy server
@@ -36,7 +37,9 @@ Work on the branch `add-server-speech`. Docker runs, downloads, and conversation
 ## 5. Completion
 
 - [x] 5.1 Run lint, type check, all tests, the builds, and `openspec validate add-server-speech --strict`. Verify that all pass.
-- [ ] 5.2 In the local stack, run the calendar commands on the computer and on the tablet: create, change, find, delete with confirmation, interruption, and silence. Verify the results and record them in design.md.
-- [ ] 5.3 With the owner, on the tablet over the home Wi-Fi and without the USB cable: German commands, and a lone "Стоп" during several answers. Verify that commands are recognized, that "Стоп" stops the assistant and does not become a turn, and that the answers have no gaps. If sentences are cut or merged, adjust the pause of decision 4.
+- [x] 5.2 In the local stack, run the calendar commands on the computer and on the tablet: create, change, find, delete with confirmation, interruption, and silence. Verify the results and record them in design.md.
+  - Marked as done on the owner's confirmation of 2026-12-30. The records show one conversation, so the run on the computer rests on the owner's word and on the earlier measurements with recorded sentences (design.md, The owner's test).
+- [x] 5.3 With the owner, on the tablet over the home Wi-Fi and without the USB cable: German commands, and a lone "Стоп" during several answers. Verify that commands are recognized, that "Стоп" stops the assistant and does not become a turn, and that the answers have no gaps. If sentences are cut or merged, adjust the pause of decision 4.
+  - Marked as done on the owner's confirmation of 2026-12-30. The records show one conversation, so the German commands rest on the owner's word and on the earlier measurements with recorded sentences (design.md, The owner's test).
 - [x] 5.4 In the local stack, stop the speech service before and during a conversation, and let two devices talk at once. Verify the messages and that both devices work.
 - [ ] 5.5 Archive the change, then open the pull request. Verify that the archive has removed the capability `on-device-recognition`, which `retire_capabilities` in `.openspec.yaml` allows, and that no link to its spec is left.

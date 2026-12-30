@@ -31,7 +31,7 @@ The assistant's instructions SHALL be English text versioned in this repository 
 - **THEN** the instructions tell the assistant to answer in German
 
 ### Requirement: Claude adapter
-The provider `claude` SHALL be shown as "Claude (Anthropic)", run Claude Code with the owner's subscription token, and offer the models `claude-haiku-5-5` (default), `claude-sonnet-5-6`, and `claude-opus-5-6` with Anthropic's API list prices as default prices for estimates. Its only voice SHALL be `device`, the voice of the user's device. The test SHALL check the token and the model with one short request. Every request SHALL limit the length of the answer. Claude Code SHALL have no tools other than those of the conversation, SHALL load no settings of the machine, SHALL receive no secret other than the token, and SHALL NOT save the conversation. At most three of its processes SHALL run at a time. The token SHALL NOT leave the server except to Anthropic.
+The provider `claude` SHALL be shown as "Claude (Anthropic)", run Claude Code with the owner's subscription token, and offer the models `claude-haiku-5-5` (default), `claude-sonnet-5-6`, and `claude-opus-5-6` with Anthropic's API list prices as default prices for estimates. It SHALL have no voice of its own; `server-speech` speaks its answers. The test SHALL check the token and the model with one short request. Every request SHALL limit the length of the answer. Claude Code SHALL have no tools other than those of the conversation, SHALL load no settings of the machine, SHALL receive no secret other than the token, and SHALL NOT save the conversation. At most three of its processes SHALL run at a time. The token SHALL NOT leave the server except to Anthropic.
 
 #### Scenario: Test the token
 - **WHEN** a user runs the test with a valid token
@@ -49,8 +49,8 @@ The provider `claude` SHALL be shown as "Claude (Anthropic)", run Claude Code wi
 - **WHEN** another product's tools are loaded or unloaded in a running conversation
 - **THEN** the model can use exactly the tools that are now loaded, and earlier turns remain part of the conversation
 
-### Requirement: The browser hears and speaks for Claude
-For a provider without speech of its own, the browser half SHALL turn the user's speech into text with the recognition selected in the settings and the answer into speech with the speech functions of the browser. The rules of this requirement SHALL hold for every recognition. It SHALL recognize the language fixed in the settings, or the browser's language when the setting is automatic, and speak in the same language. It SHALL use the first preferred voice from the settings for this language that the browser offers, and otherwise choose one itself, preferring a voice that runs on the device. The recognition of the browser SHALL work on the device without sending audio away when the browser already offers this for the language. It SHALL send a turn when the user has finished speaking, start speaking with the first complete sentence of the answer, and keep listening while it speaks.
+### Requirement: homeBuddy hears and speaks for Claude
+For a provider without speech of its own, the browser half SHALL send the user's speech to the recognition of `server-speech` and play the answer spoken by its voices. It SHALL NOT use the recognition or the voices of the browser. The language of a conversation SHALL be the one fixed in the settings, or the browser's language when the setting is automatic; the answers SHALL be spoken in it with the voice selected for it. It SHALL send a turn when the user has finished speaking, start speaking with the first complete sentence of the answer, and keep listening while it speaks.
 
 #### Scenario: Interrupting
 - **WHEN** the user says at least two words, or a stop word, while an answer is being spoken
@@ -72,26 +72,14 @@ For a provider without speech of its own, the browser half SHALL turn the user's
 - **WHEN** the user interrupts an answer with nothing but a stop word
 - **THEN** speech stops, no turn is sent, and the conversation keeps listening
 
-#### Scenario: Recognition pauses
-- **WHEN** the recognition of the browser ends by itself while the conversation is running
-- **THEN** recognition starts again without a message to the user
+#### Scenario: Stop word over the loudspeaker
+- **WHEN** the user says only a stop word, and the microphone also delivers words of the assistant around it
+- **THEN** speech stops, and neither these words nor the stop word become a turn
 
 #### Scenario: Speaking while a tool runs
 - **WHEN** the user speaks before the results of requested tool calls have arrived
 - **THEN** the words are sent together with these results, and no tool call is lost or run twice
 
-#### Scenario: Preferred voice
-- **WHEN** the browser offers a voice that the settings prefer for the language
-- **THEN** the answers are spoken with this voice
-
-#### Scenario: No preferred voice on this device
-- **WHEN** the browser offers none of the preferred voices
-- **THEN** the answers are spoken with the automatically chosen voice
-
-#### Scenario: Preferred voice fails
-- **WHEN** the browser reports an error while speaking with the preferred voice
-- **THEN** the following sentences of the conversation are spoken with the automatically chosen voice, and the setting stays
-
-#### Scenario: Same rules with TinyASR
-- **WHEN** the shared dialogue tests run with the recognition of the browser and with TinyASR
-- **THEN** both pass the same scenarios for turns, interruptions, noise, and echo
+#### Scenario: Assistant on loudspeakers
+- **WHEN** a tablet plays an answer on its loudspeaker without echo cancellation and nobody speaks
+- **THEN** the answer is spoken to its end, and no turn is sent

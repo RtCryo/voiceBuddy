@@ -37,25 +37,6 @@ Its distances and the room it reserves SHALL follow the CSS custom properties of
 - **WHEN** a product sets 56 px, 38 px, and a space of 0px
 - **THEN** the button is 56 px from the right and 38 px from the bottom, and the element takes no height
 
-### Requirement: A first-use notice precedes the microphone
-Before the first conversation on a device, the widget SHALL show for the selected provider who receives speech and looked-up data. In the composed mode it SHALL say that the text and the looked-up data go to the provider, and either that the browser turns speech into text and may send the audio to its manufacturer, or that speech is recognized on the device, that the audio stays there, and how much is loaded for this. When an online voice will speak, it SHALL say that the text of the answers may go to its maker. The agreement SHALL hold for these recipients; a further recipient SHALL need a new one. It SHALL request the microphone and a session only after the user agrees.
-
-#### Scenario: User declines
-- **WHEN** the user closes the notice without agreeing
-- **THEN** no microphone and no session are requested, and the notice is shown again next time
-
-#### Scenario: Provider changed to Claude
-- **WHEN** a user who agreed to OpenAI starts the first conversation with Claude
-- **THEN** the notice is shown again and names the browser's speech recognition and Claude (Anthropic)
-
-#### Scenario: Changed to the browser's recognition
-- **WHEN** a user who agreed to TinyASR with Claude starts the first conversation after the setting was changed to the browser's recognition
-- **THEN** the notice is shown again and says that the browser may send the audio to its manufacturer
-
-#### Scenario: Agreement from before the update
-- **WHEN** a user agreed to Claude before the update and neither the recognition nor the recipients have changed
-- **THEN** the notice is not shown again
-
 ### Requirement: Conversations end cleanly
 The widget SHALL end the conversation on a second press, when the user asks to stop, after the silence timeout while no confirmation window is open, at the maximum duration, when the page is hidden or closed, when the token disappears, when the daily limit is reported, and when the connection fails. Every end SHALL release the microphone, close the provider connection, discard pending confirmations, and report duration and reason.
 
@@ -89,21 +70,32 @@ When voiceBuddy returns a pending confirmation, the widget SHALL open a modal di
 - **WHEN** 60 seconds pass without a decision
 - **THEN** the dialog closes, nothing runs, and the model is told that the actions were discarded
 
-### Requirement: Browsers without speech functions are told so
-Before the notice, the microphone, and a session, the widget SHALL check that the browser offers what the selected mode and recognition need.
+### Requirement: A notice names the recipients before the microphone
+Before the first conversation on a device, the widget SHALL show for the selected provider who receives speech and looked-up data. In the composed mode it SHALL say that the text and the looked-up data go to the provider, and that the audio goes to the homeBuddy computer at home, which recognizes the speech, stores none of it, and sends it to nobody. The agreement SHALL hold for these recipients; a further recipient SHALL need a new one. It SHALL request the microphone and a session only after the user agrees.
 
-#### Scenario: No speech recognition
-- **WHEN** the browser's recognition is selected and the browser has none
-- **THEN** the status line says that this browser has no speech recognition, and neither the microphone nor a session is requested
+#### Scenario: User declines
+- **WHEN** the user closes the notice without agreeing
+- **THEN** no microphone and no session are requested, and the notice is shown again next time
+
+#### Scenario: Provider changed to Claude
+- **WHEN** a user who agreed to OpenAI starts the first conversation with Claude
+- **THEN** the notice is shown again and names the homeBuddy computer for the audio and Claude (Anthropic) for the text
+
+#### Scenario: Agreement from before the update
+- **WHEN** a user agreed to Claude with the recognition of the browser or of the device before the update
+- **THEN** the notice is shown again, because the audio now goes to the homeBuddy computer
+
+### Requirement: The widget checks what a conversation needs
+Before the notice, the microphone, and a session, the widget SHALL check that the browser can record and play sound and, for the composed mode, that the speech service is ready and knows the language. It SHALL NOT require that the browser itself can recognize speech or speak.
+
+#### Scenario: Browser without functions of its own
+- **WHEN** the composed mode is selected and the browser offers neither speech recognition nor voices
+- **THEN** the conversation starts
 
 #### Scenario: Language not available
-- **WHEN** the browser cannot recognize the language or its recognition service cannot be reached
-- **THEN** the conversation ends with a message that names speech recognition as the reason
+- **WHEN** the language is automatic and the browser's language is not one of the speech service
+- **THEN** the status line says so and points to the settings, and neither the microphone nor a session is requested
 
-#### Scenario: Short outage of the recognition service
-- **WHEN** the recognition service cannot be reached for a few seconds during a conversation
-- **THEN** the widget tries again with growing waits, and the conversation goes on once the service answers
-
-#### Scenario: TinyASR without the browser's recognition
-- **WHEN** TinyASR is selected and the browser has no speech recognition of its own but can speak
-- **THEN** the conversation starts
+#### Scenario: No microphone access
+- **WHEN** the browser offers no recording to the page
+- **THEN** the status line says so, and no session is requested

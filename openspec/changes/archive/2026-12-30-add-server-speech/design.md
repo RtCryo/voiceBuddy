@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for the motivation. In the composed mode the browser or TinyASR recognizes speech, and [`Speaker`](../../../widget/src/speech/speaker.ts) reads the answers with a voice of the browser. [`Dialogue`](../../../widget/src/speech/dialogue.ts) decides about turns, interruptions, and echo. It gets text through the interface in [`recognizer.ts`](../../../widget/src/speech/recognizer.ts) and needs to know which sentence is being heard. The settings contain the recognition and `browserVoices`, a list of voices per language.
+See proposal.md for the motivation. In the composed mode the browser or TinyASR recognizes speech, and [`Speaker`](../../../../widget/src/speech/speaker.ts) reads the answers with a voice of the browser. [`Dialogue`](../../../../widget/src/speech/dialogue.ts) decides about turns, interruptions, and echo. It gets text through the interface in [`recognizer.ts`](../../../../widget/src/speech/recognizer.ts) and needs to know which sentence is being heard. The settings contain the recognition and `browserVoices`, a list of voices per language.
 
 The owner's main device is a tablet with Android 8. Its browser interrupts the recognition about every 5 seconds, TinyASR needs about twice the duration of the speech on it, and it cannot run Pokka. The computer that runs homeBuddy can do both directions.
 
@@ -179,7 +179,13 @@ Taken on 2026-12-30 on the homeBuddy computer in the local stack, through Traefi
 
 With a game and the image builds of other work on the same computer (processor at 70 to 100 %), the first sound took up to 1.6 s and a phrase two to three times as long; some conversations ended with the message that the computer is too slow.
 
-**Open: Traefik collects the answers.** Its middleware `body-1m` (`buffering`) passes a response on only when it is complete. The first sound of a sample of 6 s came after 2.0 to 2.4 s through the edge and after 0.36 to 0.6 s directly; with a copy of the rules without this middleware it came after 0.30 to 0.49 s. The results above were taken with that copy. The rules belong to the root repository.
+**Open: Traefik collects the answers.** Its middleware `body-1m` (`buffering`) passes a response on only when it is complete. The first sound of a sample of 6 s came after 2.0 to 2.4 s through the edge and after 0.36 to 0.6 s directly; with a copy of the rules without this middleware it came after 0.30 to 0.49 s. The results above were taken with that copy. The rules belong to the root repository, whose change `add-server-speech` exempts the routes that carry sound; its pull request follows this repository's.
+
+### The owner's test
+
+On 2026-12-30 the owner tested on the tablet over Wi-Fi with the real Claude, was given the list of tasks 5.2 and 5.3, reported that everything works, and asked to merge.
+
+voiceBuddy's session records show one conversation (model `claude-haiku-5-5`, 134 s, 17 usage events, ended by silence), and the logs of `voicebuddy-app` and `voicebuddy-speech` show no errors. They therefore do not show the German commands or the run on the computer. These rest on the owner's word and on the earlier measurements with recorded sentences above. Tasks 5.2 and 5.3 are marked as done on that basis. The pause of decision 4 was not changed.
 
 ### Review of the implementation
 

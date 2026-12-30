@@ -6,7 +6,7 @@ Defines voiceBuddy's metrics, traces, and logs under the root monitoring, tracin
 ## Requirements
 
 ### Requirement: Bounded anonymous metrics
-`voicebuddy-app` SHALL serve Prometheus metrics on port 8081, which neither Traefik nor a product proxy reaches: sessions by product, provider, and end reason; tokens; cost; tool calls by product and outcome; confirmations by decision; provider errors; and connection time. No label SHALL carry accounts, content, or other unbounded values.
+`voicebuddy-app` SHALL serve Prometheus metrics on port 8081, which neither Traefik nor a product proxy reaches: sessions by product, provider, and end reason; tokens; cost; tool calls by product and outcome; confirmations by decision; provider errors; connection time; and for the speech service, for recognition and speech separately, requests by outcome, and the time to the finished text and to the first sound. No label SHALL carry accounts, content, or other unbounded values.
 
 #### Scenario: Metrics through a proxy
 - **WHEN** a browser requests `/metrics` on the voice host or through a product's `/voice/` proxy
@@ -20,8 +20,8 @@ A tool call SHALL form one trace from voiceBuddy through the product's MCP endpo
 - **THEN** nothing is found
 
 #### Scenario: Speech recognition fails
-- **WHEN** a conversation ends because the browser cannot reach its speech recognition
-- **THEN** one log line names the product, the provider, and the code `network`
+- **WHEN** a conversation ends because the speech service does not answer
+- **THEN** one log line names the product, the provider, and the code `speech-unavailable`
 
 #### Scenario: Text instead of a code
 - **WHEN** the report of a failed conversation contains other text in place of a code
