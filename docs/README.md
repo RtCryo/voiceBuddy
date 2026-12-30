@@ -4,18 +4,17 @@
 - [Architecture](ARCHITECTURE.md)
 - [Connect a product](connecting-a-product.md)
 - [Add a provider](adding-a-provider.md)
-- [Recognition on the device](on-device-recognition.md), capability
-  [on-device-recognition](../openspec/specs/on-device-recognition/spec.md)
+- [Speech on the homeBuddy computer](server-speech.md)
 - Initial change (archived): [add-voice-buddy](../openspec/changes/archive/2026-12-28-add-voice-buddy/proposal.md)
   ([design](../openspec/changes/archive/2026-12-28-add-voice-buddy/design.md), [tasks](../openspec/changes/archive/2026-12-28-add-voice-buddy/tasks.md))
-- Two voice modes and recognition on the device:
+- Two voice modes, with recognition on the device at that time:
   [add-composed-voice-mode](../openspec/changes/archive/2026-12-29-add-composed-voice-mode/proposal.md)
 - Claude as a provider: [add-claude-provider](../openspec/changes/archive/2026-12-28-add-claude-provider/proposal.md)
-- Choosing the browser's voice: [add-browser-voice-choice](../openspec/changes/archive/2026-12-28-add-browser-voice-choice/proposal.md)
+- Choosing the browser's voice, since replaced: [add-browser-voice-choice](../openspec/changes/archive/2026-12-28-add-browser-voice-choice/proposal.md)
 - Placing the button: [add-voice-button-offsets](../openspec/changes/archive/2026-12-28-add-voice-button-offsets/proposal.md) ([guide](connecting-a-product.md#place-the-button), [styles](../widget/src/styles.ts))
 - Entry points: [server](../server/src/main.ts), [HTTP API](../server/src/app.ts),
   [conversation rules](../server/src/conversations.ts), [widget](../widget/src/element.ts),
-  [settings UI](../web/src/SettingsPage.tsx), [Compose file](../docker-compose.yml)
+  [settings UI](../web/src/SettingsPage.tsx), [speech service](../speech/service/__main__.py), [Compose file](../docker-compose.yml)
 
 The contract between voiceBuddy and the products is the root capability `homebuddy-voice`
 in the homeBuddy repository.
