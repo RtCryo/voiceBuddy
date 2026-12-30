@@ -26,7 +26,10 @@ const ECHO_TAIL_MS = 500
 const REPLIES = new Set(['да', 'нет', 'так', 'ні', 'ja', 'nein', 'yes', 'no', 'oui', 'non'])
 
 /** A refusal can store nothing, so it is heard also where an agreement would not be. */
-const REFUSALS = new Set(['нет', 'не', 'ні', 'no', 'not', 'nein', 'nicht', 'non'])
+const REFUSALS = new Set([
+  'нет', 'не', 'ні', 'no', 'not', 'nein', 'nicht', 'non',
+  'отмени', 'отмена', 'скасуй', 'cancel', 'abbrechen', 'annuler', 'annule',
+])
 
 export class Dialogue {
   readonly #events: DialogueEvents

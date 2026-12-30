@@ -538,7 +538,7 @@ describe('answers to a review', () => {
     expect(test.last()).toEqual(words('да'))
   })
 
-  it.each(['нет, отмени', 'no, leave it', 'Nein, so nicht'])('hears the refusal "%s" during the question', async (refusal) => {
+  it.each(['нет, отмени', 'no, leave it', 'Nein, so nicht', 'cancel it'])('hears the refusal "%s" during the question', async (refusal) => {
     const test = await asking()
     await test.say(refusal)
     expect(test.last()).toEqual(words(refusal))
