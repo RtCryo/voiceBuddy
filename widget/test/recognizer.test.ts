@@ -135,7 +135,7 @@ describe('results', () => {
     ear.text('Hallo zusammen', began, { nearby: true })
     await pass(200)
     expect(events.result.mock.calls.map(([result]) => result)).toMatchObject([
-      { phrase: 1, nearby: false, text: 'Hallo', final: false }, { phrase: 1, nearby: true, text: 'Hallo zusammen', final: true },
+      { phrase: 1, nearby: false, echo: false, text: 'Hallo', final: false }, { phrase: 1, nearby: true, echo: false, text: 'Hallo zusammen', final: true },
     ])
     const { startedAt } = events.result.mock.lastCall![0]
     expect(Math.abs(startedAt - now)).toBeLessThan(200)

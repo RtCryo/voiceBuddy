@@ -113,7 +113,7 @@ describe('readiness', () => {
 describe('sound of the user', () => {
   it('goes to the service with its number, and the text comes back', async () => {
     const app = await conversation()
-    const heard = { examined: 6, open: true, texts: [{ phrase: 1, nearby: false, text: 'Запиши Мишу', final: false }] }
+    const heard = { examined: 6, open: true, texts: [{ phrase: 1, nearby: false, echo: false, text: 'Запиши Мишу', final: false }] }
     app.service.state.heard = heard
     const response = await app.post(`${app.base}/audio?piece=7`, sound())
     expect([response.status, await response.json()]).toEqual([200, heard])
@@ -268,7 +268,7 @@ describe('metrics and logs', () => {
     app.service.state.heard = { examined: 0, open: true, texts: [] }
     await app.post(`${app.base}/audio?piece=1`, sound())
     app.pass(700)
-    app.service.state.heard = { examined: 2, open: false, texts: [{ phrase: 1, nearby: false, text: 'Secret dentist', final: true }] }
+    app.service.state.heard = { examined: 2, open: false, texts: [{ phrase: 1, nearby: false, echo: false, text: 'Secret dentist', final: true }] }
     await app.post(`${app.base}/audio?piece=2`, sound())
     await read(await app.post(`${app.base}/speech`, { text: 'Secret answer' }))
     app.service.state.status = 500

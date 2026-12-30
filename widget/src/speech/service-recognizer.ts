@@ -143,9 +143,9 @@ export class ServiceRecognizer implements Recognizer {
 
   #answer(number: number, heard: Heard) {
     if (heard.open) this.#events.open(true)
-    for (const { phrase, began, nearby, text, final } of heard.texts) {
+    for (const { phrase, began, nearby, echo, text, final } of heard.texts) {
       if (this.#stopped) return
-      this.#events.result({ phrase, startedAt: this.#pieces.get(began)?.recordedAt ?? 0, nearby, text, final })
+      this.#events.result({ phrase, startedAt: this.#pieces.get(began)?.recordedAt ?? 0, nearby, echo, text, final })
     }
     if (this.#stopped) return
     if (!heard.open) this.#events.open(false)

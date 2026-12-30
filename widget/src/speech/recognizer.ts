@@ -9,6 +9,8 @@ export type Result = {
   startedAt: number
   /** Spoken near the device, over its loudspeaker. */
   nearby: boolean
+  /** Follows a nearby voice at once and is much quieter, so it is the loudspeaker if that was heard. */
+  echo: boolean
   text: string
   /** Until then, each result replaces the previous one of its phrase. */
   final: boolean

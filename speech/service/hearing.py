@@ -141,6 +141,7 @@ class Hearing:
             "phrase": phrase.number,
             "began": phrase.began,
             "nearby": phrase.nearby,
+            "echo": phrase.echo,
             "text": text.text,
             "final": final,
         }

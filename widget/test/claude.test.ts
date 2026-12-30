@@ -47,7 +47,7 @@ async function connected(options: { accept?: boolean } = {}) {
   await connection.connect({} as MediaStream, open)
   await pass(200)
   /** A whole phrase, from its beginning to its text. */
-  const say = async (words: string, phrase: { nearby?: boolean } = {}) => {
+  const say = async (words: string, phrase: { nearby?: boolean; echo?: boolean } = {}) => {
     const began = ear.begins()
     await pass(300)
     ear.text(words, began, phrase)
@@ -233,6 +233,23 @@ describe('speaking', () => {
       await test.say('was steht heute an')
       expect(test.turns[1]!.input).toHaveLength(2)
     }
+  })
+
+  it('makes no turn of what is left of a stopped answer', async () => {
+    const test = await speaking()
+    const word = test.ear.begins()
+    await pass(300)
+    const rest = test.ear.begins()
+    test.ear.text('Стоп.', word, { nearby: true })
+    await pass(200)
+    expect(test.stopped()).toBe(true)
+    test.ear.text('Продолжение следует...', rest, { echo: true })
+    await pass(200)
+    expect(test.turns).toHaveLength(1)
+    // Without an answer nothing can be its echo.
+    await pass(2000)
+    await test.say('was steht heute an', { echo: true })
+    expect(test.turns).toHaveLength(2)
   })
 
   it('takes no word for a stop word that only resembles one, unless it was spoken nearby', async () => {

@@ -140,6 +140,16 @@ class PhraseTest(unittest.TestCase):
         self.assertEqual([bool(level) for level in levels], [False] * 3 + [True] * 13 + [False] * 17)
         self.assertAlmostEqual(float(levels.max()), 0.08, delta=0.005)
 
+    def test_the_loudspeaker_after_a_nearby_voice_is_an_echo(self):
+        for then, pause, echo in ((LOUDSPEAKER, 0, True), (PERSON, 0.2, False), (LOUDSPEAKER, 1.2, False)):
+            finder = PhraseFinder()
+            finder.feed(tone(1, QUIET) + tone(2, LOUDSPEAKER) + tone(0.28, PERSON) + tone(0.76, LOUDSPEAKER))
+            # A gap, as speech has them, keeps the noise floor low.
+            finder.feed(tone(0.04, QUIET))
+            self.assertIsNone(finder.current)
+            finder.feed(tone(pause, QUIET) + tone(0.4, then))
+            self.assertEqual((finder.current.nearby, finder.current.echo), (False, echo))
+
     def test_a_louder_word_of_the_same_speaker_is_no_other_voice(self):
         finder = PhraseFinder()
         self.assertEqual(finder.feed(tone(1, 0.01) + tone(0.5, 0.035) + tone(0.5, 0.01)), [])
@@ -154,7 +164,9 @@ class HearingTest(unittest.TestCase):
         self.assertTrue(client.send(tone(0.12, 0.01))["open"])
         client.send(tone(0.8, 0.01))
         answer = client.until(lambda answer: answer["texts"])
-        self.assertEqual(answer["texts"], [{"phrase": 1, "began": 2, "nearby": False, "text": "Lege", "final": False}])
+        self.assertEqual(
+            answer["texts"], [{"phrase": 1, "began": 2, "nearby": False, "echo": False, "text": "Lege", "final": False}]
+        )
         client.send(tone(1.1, QUIET))
         answer = client.until(finals)
         self.assertEqual(finals(answer), ["Lege einen Termin an"])

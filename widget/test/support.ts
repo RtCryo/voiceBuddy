@@ -147,9 +147,9 @@ export function fakeEar() {
     },
     ends() { open = false },
     /** Adds a text to the next answer. */
-    text(text: string, began: number, options: { final?: boolean; nearby?: boolean } = {}) {
-      const { final = true, nearby = false } = options
-      texts.push({ phrase, began, nearby, text, final })
+    text(text: string, began: number, options: { final?: boolean; nearby?: boolean; echo?: boolean } = {}) {
+      const { final = true, nearby = false, echo = false } = options
+      texts.push({ phrase, began, nearby, echo, text, final })
       if (final) open = false
     },
   }

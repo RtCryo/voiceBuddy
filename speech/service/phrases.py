@@ -66,12 +66,19 @@ class Phrase:
     earlier: int = 0
     # Frames of this part that count as speech.
     loud: int = 0
+    # Level of the person who had spoken nearby until just before.
+    person: float = 0
     # This part has ended, but the phrase has not.
     goes_on: bool = False
 
     @property
     def has_speech(self) -> bool:
         return self.loud >= START_FRAMES or (self.nearby and self.loud >= NEARBY_FRAMES)
+
+    @property
+    def echo(self) -> bool:
+        """Far quieter than the person who was just heard, so it is the loudspeaker that goes on."""
+        return loudness(self.levels) < self.person / NEARBY_RISE
 
     def wants_interim(self) -> bool:
         every = NEARBY_INTERIM_FRAMES if self.nearby else INTERIM_FRAMES
@@ -102,6 +109,9 @@ class PhraseFinder:
         self._loud = 0
         self._risen = 0
         self._noise = MIN_LEVEL
+        # Of a nearby phrase that has just ended, and the frames since then.
+        self._person = 0.0
+        self._since = 0
 
     def feed(self, pcm: bytes) -> list[Phrase]:
         """Takes 16-bit sound and returns the phrases that ended in it."""
@@ -123,6 +133,9 @@ class PhraseFinder:
         if phrase is None:
             self._before = [*self._before[-(FRAMES_BEFORE + START_FRAMES - 1) :], (samples, level)]
             self._loud = self._loud + 1 if level > floor else 0
+            self._since += 1
+            if self._since > PAUSE_FRAMES:
+                self._person = 0.0
             if self._loud >= START_FRAMES:
                 self._begin(self._before, START_FRAMES, nearby=False)
             return
@@ -155,6 +168,8 @@ class PhraseFinder:
         if phrase.silent >= pause or phrase.earlier + len(phrase.frames) >= MAX_FRAMES:
             ended.append(phrase)
             self.current = None
+            self._person = usual if phrase.nearby else 0.0
+            self._since = 0
             self._before = []
             self._loud = 0
         elif len(phrase.frames) >= MAX_PART_FRAMES:
@@ -178,6 +193,7 @@ class PhraseFinder:
             silent=phrase.silent,
             interim_at=keep,
             began=phrase.began,
+            person=phrase.person,
             earlier=phrase.earlier + cut,
             loud=sum(level > floor for _, level in tail),
         )
@@ -186,6 +202,8 @@ class PhraseFinder:
         self._count += 1
         self.current = Phrase(self._count, nearby, list(frames), [level for _, level in frames[-loud:]], loud=loud)
         # The words before a rise are the loudspeaker's, so a nearby phrase is worth a look at once.
+        self.current.person = self._person
+        self._person = 0.0
         self.current.interim_at = 0 if nearby else len(frames)
         self._before = []
         self._loud = self._risen = 0

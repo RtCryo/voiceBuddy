@@ -38,6 +38,8 @@ export type HeardText = {
   began: number
   /** Spoken near the device, much louder than what was heard before, such as its loudspeaker. */
   nearby: boolean
+  /** Follows a nearby voice at once and is much quieter, so it is the loudspeaker that goes on. */
+  echo: boolean
   text: string
   /** A provisional text is replaced by the next one of its phrase. */
   final: boolean
