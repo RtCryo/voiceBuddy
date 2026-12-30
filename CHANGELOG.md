@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.0.0](https://github.com/RtCryo/voiceBuddy/compare/v2.1.0...v3.0.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **web:** the server forwards only token, refresh, and logout to authBuddy. /api/auth/login and /api/auth/register on the voice host answer 404. authBuddy 2.2.0 or later and its auth host are required.
+
+### Features
+
+* adopt the shared calendarBuddy style in the settings pages ([#18](https://github.com/RtCryo/voiceBuddy/issues/18)) ([194b18f](https://github.com/RtCryo/voiceBuddy/commit/194b18f981d16efab012c4e79dfee453958e68d9))
+* **web:** sign in through authBuddy ([#21](https://github.com/RtCryo/voiceBuddy/issues/21)) ([7293a7e](https://github.com/RtCryo/voiceBuddy/commit/7293a7e67a4ac23d7790c151f6de7b468222cac0))
+
+
+### Bug fixes
+
+* **widget:** show the border of Cancel in the confirmation ([#20](https://github.com/RtCryo/voiceBuddy/issues/20)) ([85a66a4](https://github.com/RtCryo/voiceBuddy/commit/85a66a4b7d0e20a74c7d0cc54f8fcf2fe66e554d))
+
 ## [2.1.0](https://github.com/RtCryo/voiceBuddy/compare/v2.0.0...v2.1.0) (2026-12-30)
 
 
