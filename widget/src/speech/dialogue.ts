@@ -3,7 +3,7 @@
 import type { FailureCode } from '../../../shared/types.ts'
 import type { Recognizer, Result } from './recognizer.ts'
 import type { Speaker } from './speaker.ts'
-import { alike, answerOf, isStopWord, news, repeats, withoutLateEcho, wordsOf } from './text.ts'
+import { afterQuestion, alike, answerOf, decisionOf, isStopWord, news, repeats, withoutLateEcho, wordsOf } from './text.ts'
 
 export type DialogueEvents = {
   /**
@@ -112,18 +112,31 @@ export class Dialogue {
     this.#interruptedSentence = undefined
     // In silence "stop" is a turn, but the assistant may only ask back, and time would go on.
     if (onlyStop) this.#events.objected(false)
-    this.#events.turn(words, result.startedAt, interrupted, this.#answer(words, result))
+    // An answer after the question began later than their common phrase.
+    const startedAt = this.#follows(result) ? this.#speaker.silentSince : result.startedAt
+    this.#events.turn(words, startedAt, interrupted, this.#answer(words, result))
+  }
+
+  /** The clear answer after the question of the assistant, in a phrase that holds both. */
+  #follows({ text, startedAt, nearby }: Result): string | undefined {
+    const during = this.#speaker.heardSince(startedAt)
+    // While the assistant is still heard, the question is not over.
+    if (!during || nearby || this.#speaker.answering || !this.#events.awaiting()) return
+    const after = afterQuestion(text, during)
+    return decisionOf(after) && after
   }
 
   /**
    * What a turn says about an open review. A phrase that began while the assistant was heard, and was not
-   * spoken nearby, does not agree if the microphone hears the loudspeaker or if the phrase repeats the
-   * assistant: it may be the assistant's own voice.
+   * spoken nearby, may be the assistant's own voice, so it agrees only with what follows the whole question.
    */
-  #answer(words: string, { text, startedAt, nearby }: Result) {
-    const answer = answerOf(words, this.#speaker.heardSince(startedAt - ECHO_TAIL_MS))
+  #answer(words: string, result: Result) {
+    const { startedAt, nearby } = result
+    if (this.#follows(result)) return answerOf(words, '')
     const during = this.#speaker.heardSince(startedAt)
-    return answer === 'yes' && !nearby && during && (this.#echoHeard || repeats(text, during)) ? 'other' : answer
+    // "Подтверждаю" is no echo of "Подтвердите" once the assistant is silent.
+    const answer = answerOf(words, this.#speaker.heardSince(startedAt - ECHO_TAIL_MS), nearby || !during)
+    return answer === 'yes' && !nearby && during ? 'other' : answer
   }
 
   /**
@@ -132,13 +145,26 @@ export class Dialogue {
    * counts, so that its own voice cannot agree to anything. Returns `''` for that, and nothing where the
    * usual rules decide.
    */
-  #reply({ text, startedAt, nearby, echo, final }: Result): string | undefined {
+  #reply(result: Result): string | undefined {
+    const { text, startedAt, nearby, echo, final } = result
     if (!final || !this.#events.awaiting()) return
     const spoken = wordsOf(this.#speaker.heardSince(startedAt - ECHO_TAIL_MS))
     if (echo && spoken.length) return
     const words = wordsOf(text)
-    const foreign = words.filter((word) => !spoken.some((own) => alike(word, own)))
+    const during = !nearby && this.#speaker.heardSince(startedAt)
+    // Nearby or after the question, a word that only resembles one of it is the user's.
+    const foreign = words.filter((word) => !spoken.some((own) => during ? alike(word, own) : word === own
+      || (!decisionOf(word) && alike(word, own))))
     if (words.length === 1 && !foreign.length) return ''
+    if (during) {
+      const after = this.#follows(result)
+      if (after) return after
+      // A wrong refusal costs a repetition, a wrong agreement stores something.
+      const decision = decisionOf(foreign.join(' '))
+      if (decision === 'yes') return ''
+      if (decision) return foreign.length === words.length ? text : foreign.join(' ')
+      if (words.length === 1 && !REFUSALS.has(words[0]!) && !isStopWord(words[0]!, false)) return ''
+    }
     // "No, leave it" has too few words of its own for the usual rules, and time would store the record.
     if ((nearby || foreign.length === words.length) && foreign.some((word) => REFUSALS.has(word)))
       return foreign.length === words.length ? text : foreign.join(' ')
@@ -149,7 +175,7 @@ export class Dialogue {
   /**
    * A phrase that makes no turn while a review is open, also one that the service could turn into no word.
    * It counts as the user's if it was spoken nearby or began while the assistant was silent, if it holds a
-   * refusal or a stop word of its own, or if all of it may be the user's on a device whose microphone has
+   * refusal or a stop word of its own, if it is nothing but a clear answer, or if all of it may be the user's on a device whose microphone has
    * not picked up the assistant.
    */
   #dropped({ text, startedAt, nearby, echo, final }: Result) {
@@ -164,7 +190,7 @@ export class Dialogue {
     const silent = !this.#speaker.heardSince(startedAt)
     const own = !this.#echoHeard && foreign.length === words.length
       && (!words.length || foreign.some((word) => word.length > 2))
-    if (refused || nearby || silent || own)
+    if (refused || nearby || silent || own || (foreign.length === words.length && decisionOf(text)))
       this.#events.objected(!words.length || !words.every((word) => isStopWord(word, nearby)))
   }
 

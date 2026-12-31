@@ -139,11 +139,17 @@ arguments once. It cannot verify a press or speech; it trusts the user's browser
 
 The rest is in the widget ([conversation.ts](../widget/src/conversation.ts)):
 
-- The model confirms with the tool `confirm_actions`, which the widget runs itself. It accepts it only for a
+- In the composed mode the widget asks the user itself to confirm the details, with a fixed sentence, as soon as
+  the window opens. The result of the call still goes to the model at once, because Claude Code does not wait
+  long for it, but this reply is not spoken.
+- In the composed mode the widget itself takes a clear answer, one that holds nothing but agreements or nothing
+  but refusals ([`decisionOf`](../widget/src/speech/text.ts)). It confirms or cancels at once, says so with a
+  fixed sentence, and tells the model with the next turn. Everything else, such as a correction, is a turn.
+- For all other answers, the model confirms with the tool `confirm_actions`, which the widget runs itself. It accepts it only for a
   review, and only if words of the user that began after the window opened have become a turn. In the composed
   mode the latest words that agree or refuse must agree ([`answerOf`](../widget/src/speech/text.ts)): a word of
-  agreement that the assistant has not just said, and no refusal, "but", or stop word. A phrase that may be the
-  assistant's own voice does not agree.
+  agreement that the assistant has not just said, and no refusal, "but", or stop word. A phrase that began
+  while the assistant was heard, and was not spoken nearby, agrees only with what follows the whole question.
 - The time of a review runs while nobody speaks and nothing runs. When it is over, the widget waits until all
   sound recorded so far has been examined. With OpenAI, which reports no such progress, it gives the report
   of a beginning one more second and waits while the connection is down.

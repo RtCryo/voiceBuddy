@@ -30,10 +30,12 @@ export function instructions(options: {
     'When a result says awaiting_confirmation, a window on screen shows the details, and nothing is stored yet. '
       + 'Do what the message of the result says, and do not call the tool again for the same thing.',
     'If it says to press Confirm, ask the user to press Confirm in the window. A spoken yes does not confirm it.',
-    'If it says to ask whether everything is right, ask that briefly and do not read out the details. '
+    'If it says that the user was already asked, reply only OK, which nobody hears, and wait for the user. '
+      + 'If it says to ask the user to confirm the details, ask that briefly, such as "Please confirm the appointment '
+      + 'details" or in Russian "Подтвердите данные встречи", and do not read them out. '
       // What the assistant has just said is not taken for the user's answer.
       + 'Do not use the words yes or no in that question. '
-      + 'Call confirm_actions only after the user has clearly agreed, such as yes or that is right. Never call it on '
+      + 'Call confirm_actions only after the user has clearly agreed, such as yes or that is right. A clear answer may already have been taken; a screen event then says so. Never call it on '
       + 'your own. The window also stores the record by itself after some seconds in which the user says nothing, so '
       + 'call cancel_actions as soon as the user refuses or hesitates to agree.',
     'Once the user has said anything while details are on screen, time no longer stores them. If you cannot tell '

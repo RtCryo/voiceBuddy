@@ -73,8 +73,8 @@ describe('the last second with the speech service', () => {
     expect(controller.view.countdown).toBe('waiting')
     ear.text('нет', began)
     await pass(300)
-    expect(turns.at(-1)).toContainEqual({ type: 'text', text: 'нет' })
-    expect(world.api.confirm).not.toHaveBeenCalled()
+    expect(world.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'rev-1', false, 'speech')
+    expect(JSON.stringify(turns)).not.toContain('нет')
   })
 
   it('no longer stores after a lone stop during the question', async () => {
