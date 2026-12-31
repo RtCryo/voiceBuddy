@@ -10,5 +10,5 @@
 ## 2. Completion
 
 - [x] 2.1 Update `docs/ARCHITECTURE.md`. Verify that lint, type check, tests, build, and `openspec validate --all --strict` pass.
-- [ ] 2.2 After the release, repeat the attempts in the installation: yes and no 1.5, 2.5, and 4 seconds after the window opens, at two levels of the loudspeaker. Verify that no refusal stores anything. Open: needs the released images.
-- [ ] 2.3 With the owner, repeat yes and no on the tablet. Open: needs the owner and the tablet.
+- [x] 2.2 After the release, repeat the attempts in the installation: yes and no 1.5, 2.5, and 4 seconds after the window opens, at two levels of the loudspeaker. Verify that no refusal stores anything. Verified on 2026-12-31 with 3.2.0: all six refusals canceled, five of them without the model. Of seven agreements, five stored at once, one spoken over the loud question was not heard, and one conversation was lost before the window opened while the computer was busy.
+- [x] 2.3 With the owner, repeat yes and no on the tablet. The owner tried both on 2026-12-31 with 3.2.0 and reported that they worked.
