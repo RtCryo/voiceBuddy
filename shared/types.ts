@@ -130,6 +130,8 @@ export type Settings = {
   pokkaVoices: Record<string, string>
   /** For all voices: a low value sounds even, a high one livelier. */
   speechTemperature: number
+  /** For all voices: 1 is their own speed. The pitch stays the same. */
+  speechSpeed: number
   language: string
   silenceTimeoutSeconds: number
   maxDurationSeconds: number

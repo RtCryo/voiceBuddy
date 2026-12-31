@@ -18,7 +18,7 @@ import type { Metrics } from './metrics.ts'
 import { instructions } from './providers/instructions.ts'
 import { ProviderError } from './providers/types.ts'
 import type { SecretBox } from './secrets.ts'
-import { active, checkTemperature, checkVoice, SettingsError, SettingsStore, VersionConflict } from './settings.ts'
+import { active, checkSpeed, checkTemperature, checkVoice, SettingsError, SettingsStore, VersionConflict } from './settings.ts'
 import { isPiece, SAMPLES, SpeechError, type SpeechService } from './speech.ts'
 import { span, traceId } from './tracing.ts'
 import { parseUsage, UsageStore } from './usage.ts'
@@ -208,7 +208,7 @@ export function buildApp(dependencies: Dependencies) {
       const text = provider.openConversation?.(config, key)
       // One minute more than the longest conversation, for pages that disappear without a word.
       if (text) conversations.keepText(conversation, text, speech.open(conversation.id, {
-        language: spoken, voice: current.pokkaVoices[spoken]!, temperature: current.speechTemperature,
+        language: spoken, voice: current.pokkaVoices[spoken]!, temperature: current.speechTemperature, speed: current.speechSpeed,
       }), current.maxDurationSeconds + 60)
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error
@@ -460,14 +460,15 @@ export function buildApp(dependencies: Dependencies) {
   // Speaks a fixed text with the voice that the page shows, which may not be saved yet.
   const sampling = new Set<string>()
   app.post('/api/settings/speech-sample', signedIn(async (request, reply, account) => {
-    const { language: asked, voice: chosen, temperature: wanted } = body(request)
+    const { language: asked, voice: chosen, temperature: wanted, speed: pace } = body(request)
     const language = String(asked)
     const voice = checkVoice(language, chosen)
     const temperature = checkTemperature(wanted)
+    const speed = checkSpeed(pace)
     if (sampling.has(account.id)) return reply.code(429).send({ code: 'busy', message: 'A sample is already being played.' })
     sampling.add(account.id)
     try {
-      return await sendSound(request, reply, (signal) => speech.speak(SAMPLES[language]!, { language, voice, temperature }, signal))
+      return await sendSound(request, reply, (signal) => speech.speak(SAMPLES[language]!, { language, voice, temperature, speed }, signal))
     } finally {
       sampling.delete(account.id)
     }

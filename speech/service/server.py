@@ -13,11 +13,15 @@ from urllib.parse import parse_qs, urlsplit
 
 from .hearing import Hearing, Log, RecognitionFailed, TooManyConversations, UnknownConversation
 from .speaking import Sentence, Speaking, SpeechFailed
-from .voices import MAX_TEMPERATURE, MAX_TEXT, VOICES
+from .voices import MAX_SPEED, MAX_TEMPERATURE, MAX_TEXT, MIN_SPEED, VOICES
 
 MAX_AUDIO_BYTES = 32_000
 MAX_SPEECH_BYTES = 16_000
 AUDIO_PATH = re.compile(r"/audio/([0-9a-zA-Z-]{1,64})")
+
+
+def _number(value: object, lowest: float, highest: float) -> bool:
+    return type(value) in (int, float) and math.isfinite(value) and lowest <= value <= highest
 
 
 def parse_sentence(body: bytes) -> Sentence | None:
@@ -25,6 +29,8 @@ def parse_sentence(body: bytes) -> Sentence | None:
         request = json.loads(body)
         text, language, voice = request["text"], request["language"], request["voice"]
         temperature = request["temperature"]
+        # A web service from before the setting sends none.
+        speed = request.get("speed", 1.0)
     except (ValueError, KeyError, TypeError):
         return None
     valid = (
@@ -33,11 +39,10 @@ def parse_sentence(body: bytes) -> Sentence | None:
         and len(text) <= MAX_TEXT
         and isinstance(language, str)
         and voice in VOICES.get(language, ())
-        and type(temperature) in (int, float)
-        and math.isfinite(temperature)
-        and 0 <= temperature <= MAX_TEMPERATURE
+        and _number(temperature, 0, MAX_TEMPERATURE)
+        and _number(speed, MIN_SPEED, MAX_SPEED)
     )
-    return Sentence(text, language, voice, float(temperature)) if valid else None
+    return Sentence(text, language, voice, float(temperature), float(speed)) if valid else None
 
 
 def closed(connection: socket.socket) -> bool:

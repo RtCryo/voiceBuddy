@@ -27,8 +27,8 @@ conversation through an MCP endpoint on the loopback interface and has no others
 until the widget has run the calls the usual way and sent the results with the next turn.
 
 [`voicebuddy-speech`](server-speech.md) finds the phrases in the sound by its level, recognizes them, and speaks.
-`voicebuddy-app` checks token and conversation, adds the voice and the temperature of the settings
-(`pokkaVoices`, `speechTemperature`), and passes sound on without collecting it. It asks for the health of the
+`voicebuddy-app` checks token and conversation, adds the voice, the temperature, and the speed of the settings
+(`pokkaVoices`, `speechTemperature`, `speechSpeed`), and passes sound on without collecting it. It asks for the health of the
 service when a configuration or the settings are requested. Without the service a conversation with Claude does
 not start; nothing else takes over.
 

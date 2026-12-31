@@ -21,6 +21,10 @@ silence around it, a short word such as "no" was often turned into nothing or in
 at least 0.24 s of audible sound and no word is told to the widget with an empty text, so that a review can
 tell that something was said.
 
+Pokka has no setting for the speed of speech. For another speed than 1.0 the service changes the length of the
+sound as it is made and keeps its pitch ([stretching.py](../speech/service/stretching.py), WSOLA); at 1.0 the
+sound of the engine is passed on unchanged.
+
 ## What it needs
 
 - About 1.4 GiB of memory (limited to 1.5 GiB), and up to six threads. A computer that is busy with something

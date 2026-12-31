@@ -84,6 +84,12 @@ class ServerTest(unittest.TestCase):
             voice.permits.release()
         self.assertEqual(len(response.read()), 400)
 
+    def test_the_speed_changes_how_long_the_sound_is(self):
+        self.serve(Voice(samples=2400))
+        for change, count in (({}, 7200), ({"speed": 1}, 7200), ({"speed": 1.5}, 4800), ({"speed": 0.8}, 9000)):
+            response = self.ask("POST", "/speech", SENTENCE | change).getresponse()
+            self.assertEqual(len(response.read()), 2 * count, change)
+
     def test_requests_wait_in_order_and_cancelled_ones_do_not_delay_them(self):
         voice = Voice(permits=0)
         self.serve(voice)
@@ -139,6 +145,12 @@ class ServerTest(unittest.TestCase):
             {"temperature": True},
             {"temperature": "0.3"},
             {"temperature": float("nan")},
+            {"speed": 0.6},
+            {"speed": 1.6},
+            {"speed": True},
+            {"speed": "1"},
+            {"speed": None},
+            {"speed": float("nan")},
         ):
             self.assertEqual(self.status("POST", "/speech", SENTENCE | change), 400, change)
         self.assertEqual(self.status("POST", "/speech", b"\xff"), 400)

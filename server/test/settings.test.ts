@@ -53,24 +53,25 @@ describe('settings', () => {
     expect((await request('GET', '/api/settings')).body.settings.version).toBe(1)
   })
 
-  it('saves a voice per language and the temperature, and keeps them when a request lacks them', async () => {
+  it('saves a voice per language the temperature, and the speed, and keeps them when a request lacks them', async () => {
     const { request } = await testApp({})
     const { settings } = (await request('GET', '/api/settings')).body
     const defaults = { en: 'en-us-f', ru: 'ru-f', uk: 'uk', de: 'de', fr: 'fr' }
-    expect(settings).toMatchObject({ pokkaVoices: defaults, speechTemperature: 0.3 })
-    const saved = await request('PUT', '/api/settings', { ...settings, pokkaVoices: { ru: 'ru' }, speechTemperature: 1.5 })
-    expect(saved.body.settings).toMatchObject({ pokkaVoices: { ...defaults, ru: 'ru' }, speechTemperature: 1.5 })
-    const { pokkaVoices: _, speechTemperature: __, ...older } = settings
+    expect(settings).toMatchObject({ pokkaVoices: defaults, speechTemperature: 0.3, speechSpeed: 1 })
+    const saved = await request('PUT', '/api/settings', { ...settings, pokkaVoices: { ru: 'ru' }, speechTemperature: 1.5, speechSpeed: 0.7 })
+    expect(saved.body.settings).toMatchObject({ pokkaVoices: { ...defaults, ru: 'ru' }, speechTemperature: 1.5, speechSpeed: 0.7 })
+    const { pokkaVoices: _, speechTemperature: __, speechSpeed: ___, ...older } = settings
     const kept = await request('PUT', '/api/settings', { ...older, version: 2, dailyLimitUsd: 2 })
-    expect(kept.body.settings).toMatchObject({ version: 3, dailyLimitUsd: 2, pokkaVoices: { ru: 'ru' }, speechTemperature: 1.5 })
+    expect(kept.body.settings).toMatchObject({ version: 3, dailyLimitUsd: 2, pokkaVoices: { ru: 'ru' }, speechTemperature: 1.5, speechSpeed: 0.7 })
   })
 
-  it('names the field of a voice or temperature that is not offered', async () => {
+  it('names the field of a voice, temperature, or speed that is not offered', async () => {
     const { request } = await testApp({})
     const { settings } = (await request('GET', '/api/settings')).body
     for (const [field, value] of [
       ...[null, 'ru', [], { ru: 'de' }, { ru: ['ru'] }, { es: 'es' }, { constructor: 'ru' }].map((voices) => ['pokkaVoices', voices] as const),
       ...[null, '0.3', -0.1, 1.51].map((temperature) => ['speechTemperature', temperature] as const),
+      ...[null, '1', 0.69, 1.51].map((speed) => ['speechSpeed', speed] as const),
     ]) {
       const response = await request('PUT', '/api/settings', { ...settings, [field]: value })
       expect(response.status, JSON.stringify(value)).toBe(400)
@@ -167,6 +168,11 @@ describe('modes', () => {
     // An older page still sends the fields, valid or not.
     settings.update({ ...first, dailyLimitUsd: 3, browserVoices: 7, composed: { ...first.composed, recognition: 'cloud', speech: 1 } }, 'a')
     expect(written()).toMatchObject({ dailyLimitUsd: 3, browserVoices, composed: { recognition: 'tinyasr', speech: 'browser' } })
+  })
+
+  it('speaks as before with settings that were stored without a speed', () => {
+    const { settings } = store({ mode: 'composed', speechTemperature: 0.9 })
+    expect(settings.get()).toMatchObject({ speechTemperature: 0.9, speechSpeed: 1 })
   })
 
   it('asks a page from before the update to reload', () => {

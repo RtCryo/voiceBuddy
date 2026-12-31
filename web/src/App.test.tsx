@@ -13,7 +13,7 @@ const view: SettingsView = {
     version: 3, enabled: true, mode: 'realtime',
     realtime: { provider: 'openai', model: 'gpt-realtime-2.1-mini', voice: 'marin' },
     composed: { assistant: 'claude', model: 'claude-haiku-5-5' },
-    pokkaVoices: { en: 'en-us-f', ru: 'ru-f', uk: 'uk', de: 'de', fr: 'fr' }, speechTemperature: 0.3, language: 'auto',
+    pokkaVoices: { en: 'en-us-f', ru: 'ru-f', uk: 'uk', de: 'de', fr: 'fr' }, speechTemperature: 0.3, speechSpeed: 1, language: 'auto',
     silenceTimeoutSeconds: 30, maxDurationSeconds: 600, dailyLimitUsd: 1, timeZone: 'Europe/Berlin',
     changedBy: 'ada@example.test', changedAt: '2026-12-27T10:00:00Z',
   },
@@ -250,7 +250,11 @@ describe('speech of Claude', () => {
     expect(await violations()).toEqual([])
     choose('Voice', 'ru')
     choose(/^Temperature/, '1.2')
-    expect(await saved()).toMatchObject({ pokkaVoices: { ...view.settings.pokkaVoices, ru: 'ru' }, speechTemperature: 1.2 })
+    const speed = screen.getByLabelText<HTMLInputElement>('Speed: 1.0')
+    expect([speed.type, speed.value, speed.min, speed.max, speed.step]).toEqual(['range', '1', '0.7', '1.5', '0.1'])
+    choose(/^Speed/, '1.3')
+    expect(screen.getByLabelText('Speed: 1.3')).toBe(speed)
+    expect(await saved()).toMatchObject({ pokkaVoices: { ...view.settings.pokkaVoices, ru: 'ru' }, speechTemperature: 1.2, speechSpeed: 1.3 })
   })
 
   it('names the only voice of a language without a list', async () => {
@@ -279,9 +283,10 @@ describe('speech of Claude', () => {
     await claude()
     choose('Voice', 'ru')
     choose(/^Temperature/, '0.9')
+    choose(/^Speed/, '1.4')
     fireEvent.click(screen.getByRole('button', { name: 'Listen' }))
     await waitFor(() => expect(sources[0]?.start).toHaveBeenCalled())
-    expect(requests.at(-1)!.body).toEqual({ language: 'ru', voice: 'ru', temperature: 0.9 })
+    expect(requests.at(-1)!.body).toEqual({ language: 'ru', voice: 'ru', temperature: 0.9, speed: 1.4 })
     act(() => sources[0]!.onended!())
     expect(close).toHaveBeenCalledOnce()
     fireEvent.click(await screen.findByRole('button', { name: 'Listen' }))
@@ -316,17 +321,20 @@ describe('speech of Claude', () => {
 
   it('shows the errors at their fields', async () => {
     await claude()
-    routes['PUT /api/settings'] = () => [400, { message: 'Invalid', fieldErrors: { pokkaVoices: 'Unknown voice', speechTemperature: 'Too hot' } }]
+    routes['PUT /api/settings'] = () => [400, { message: 'Invalid', fieldErrors: { pokkaVoices: 'Unknown voice', speechTemperature: 'Too hot', speechSpeed: 'Too fast' } }]
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByText('Unknown voice')
     expect(voice().getAttribute('aria-invalid')).toBe('true')
     expect(screen.getByLabelText(/^Temperature/).getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByLabelText(/^Speed/).getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText('Too fast')).toBeTruthy()
   })
 
-  it('has no temperature or sample while OpenAI is selected', async () => {
+  it('has no temperature, speed, or sample while OpenAI is selected', async () => {
     await signedIn()
     expect(within(voice()).getAllByRole('option').map((option) => option.textContent)).toEqual(['marin'])
     expect(screen.queryByLabelText(/^Temperature/)).toBeNull()
+    expect(screen.queryByLabelText(/^Speed/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull()
   })
 })

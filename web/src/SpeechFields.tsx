@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { knowsLanguage, MAX_TEMPERATURE, SPEAKING_RATE, SPEECH_VOICES } from '../../shared/speech.ts'
+import { knowsLanguage, MAX_SPEED, MAX_TEMPERATURE, MIN_SPEED, SPEAKING_RATE, SPEECH_VOICES } from '../../shared/speech.ts'
 import { conversationLanguage, languageName, primaryLanguage } from '../../shared/voices.ts'
 import { requestSound } from './api.ts'
 
@@ -8,15 +8,17 @@ type Props = {
   language: string
   voices: Record<string, string>
   temperature: number
+  speed: number
   /** Whether the speech service can speak now. */
   ready: boolean
-  errors: { voice?: string; temperature?: string }
+  errors: { voice?: string; temperature?: string; speed?: string }
   onVoices: (voices: Record<string, string>) => void
   onTemperature: (temperature: number) => void
+  onSpeed: (speed: number) => void
 }
 
-/** The voice of the answers and its temperature, for a provider that homeBuddy speaks for. */
-export function SpeechFields({ language: setting, voices, temperature, ready, errors, onVoices, onTemperature }: Props) {
+/** The voice of the answers, its temperature, and its speed, for a provider that homeBuddy speaks for. */
+export function SpeechFields({ language: setting, voices, temperature, speed, ready, errors, onVoices, onTemperature, onSpeed }: Props) {
   const id = useId()
   const language = primaryLanguage(conversationLanguage(setting, navigator.language))
   const known = knowsLanguage(language)
@@ -25,7 +27,7 @@ export function SpeechFields({ language: setting, voices, temperature, ready, er
 
   return (
     <>
-      <div className="field">
+      <div className="field col-span-full">
         {offered.length > 1 ? (
           <>
             <label htmlFor={id}>Voice</label>
@@ -54,10 +56,18 @@ export function SpeechFields({ language: setting, voices, temperature, ready, er
         <small id={`${id}-hint`}>A low value sounds even, a high one livelier but with more slips. It applies to all voices.</small>
         {errors.temperature && <span id={`${id}-error`} className="field-error">{errors.temperature}</span>}
       </div>
+      <div className="field">
+        <label htmlFor={`${id}-speed`}>Speed: {speed.toFixed(1)}</label>
+        <input id={`${id}-speed`} type="range" min={MIN_SPEED} max={MAX_SPEED} step="0.1" value={speed}
+          aria-invalid={errors.speed !== undefined} aria-describedby={errors.speed ? `${id}-pace ${id}-speed-error` : `${id}-pace`}
+          onChange={(event) => onSpeed(Number(event.target.value))} />
+        <small id={`${id}-pace`}>1.0 is the voice’s own speed. The pitch stays the same. It applies to all voices.</small>
+        {errors.speed && <span id={`${id}-speed-error`} className="field-error">{errors.speed}</span>}
+      </div>
       {known && (
         <div className="col-span-full">
           {/* A changed value replaces the button, which stops the sample. */}
-          {ready ? <Listen key={`${voice} ${temperature}`} sample={{ language, voice, temperature }} />
+          {ready ? <Listen key={`${voice} ${temperature} ${speed}`} sample={{ language, voice, temperature, speed }} />
             : <p className="hint">Speech is not available at the moment, because the homeBuddy computer does not answer. The settings can be saved anyway.</p>}
         </div>
       )}
@@ -66,7 +76,7 @@ export function SpeechFields({ language: setting, voices, temperature, ready, er
 }
 
 /** Speaks a text of the server with values that need not be saved. */
-function Listen({ sample }: { sample: { language: string; voice: string; temperature: number } }) {
+function Listen({ sample }: { sample: { language: string; voice: string; temperature: number; speed: number } }) {
   const [playing, setPlaying] = useState(false)
   const [failure, setFailure] = useState('')
   const running = useRef<{ controller: AbortController; context: AudioContext }>(undefined)
