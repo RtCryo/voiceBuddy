@@ -54,9 +54,9 @@ describe('a review', () => {
   it('runs only the preview, and returns the fields and the kind', async () => {
     const { call, count } = await start(reviewed())
     const { body } = await call(['add_appointment', { title: ' Meeting ' }])
-    expect(body.confirmation).toMatchObject({ kind: 'review', title: 'New appointment', items: EXAMPLE.items, danger: false })
+    expect(body.confirmation).toMatchObject({ kind: 'review', product: 'calendarbuddy', title: 'New appointment', items: EXAMPLE.items, danger: false })
     expect(body.confirmation.expiresInSeconds).toBeGreaterThan(600)
-    expect(body.results[0].output).toEqual({ status: 'awaiting_confirmation', message: expect.stringContaining('Ask briefly') })
+    expect(body.results[0].output).toEqual({ status: 'awaiting_confirmation', message: expect.stringContaining('Ask the user briefly to confirm') })
     expect(body.changed).toEqual([])
     expect(count('preview_add_appointment')).toBe(1)
     expect(count('add_appointment')).toBe(0)
@@ -228,7 +228,7 @@ describe('the assistant', () => {
 
   it('is told when it may confirm and how to correct', () => {
     const text = instructions({ language: 'auto', context: [], unavailable: [], page: null })
-    expect(text).toContain('do not read out the details')
+    expect(text).toContain('do not read them out')
     expect(text).toContain('confirm_actions only after the user has clearly agreed')
     expect(text).toContain('call cancel_actions and then the tool again with all values, in one response')
     expect(text).toContain('A spoken yes does not confirm it')

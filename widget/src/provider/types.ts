@@ -13,6 +13,11 @@ export type ConnectionEvents = {
    */
   said(startedAt: number, answer?: 'yes' | 'no' | 'other'): void
   /**
+   * The user clearly agreed with a review or refused it, and said nothing else. Returns whether this decided
+   * one. Otherwise the words are an ordinary turn.
+   */
+  decided(startedAt: number, confirm: boolean): boolean
+  /**
    * The user seems to have said a lone "stop", or something about a review that no turn carries. `unclear`:
    * it was not a stop word, so the user has to be asked.
    */
@@ -50,9 +55,10 @@ export interface ProviderConnection {
   sendToolResult(callId: string, output: unknown): void
   /** Tells the model something that happened on screen. */
   notify(text: string): void
-  requestReply(): void
-  /** Speaks a fixed sentence without the model. Only where homeBuddy speaks. */
-  say?(sentence: string): void
+  /** `silent`: the model only has to get the results. Its text is not spoken, and nobody waits for it. */
+  requestReply(silent?: boolean): void
+  /** Speaks a fixed sentence without the model, after what is being said or `instead` of it. Only where homeBuddy speaks. */
+  say?(sentence: string, instead?: boolean): void
   /**
    * Resolves when everything the user has said until now has been reported by `userSpeaking`. Without
    * it, the reports come at once.

@@ -3,6 +3,7 @@ import { Dialogue } from '../speech/dialogue.ts'
 import { type Microphone, microphone } from '../speech/microphone.ts'
 import { ServiceRecognizer } from '../speech/service-recognizer.ts'
 import { Speaker } from '../speech/speaker.ts'
+import { decisionOf } from '../speech/text.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './types.ts'
 
 const MESSAGES: Partial<Record<FailureCode, string>> = {
@@ -18,9 +19,9 @@ export function claudeConnection(
 ): ProviderConnection {
   let ready = false
   let closed = false
-  let running: { controller: AbortController; input: TurnInput[]; accepted: boolean } | undefined
+  let running: { controller: AbortController; input: TurnInput[]; accepted: boolean; silent: boolean } | undefined
   let hearing = false
-  let replyWanted = false
+  let replyWanted: 'silent' | 'spoken' | undefined
   /** Calls whose results are still to come. Everything else waits for them. */
   const outstanding = new Set<string>()
   let results: TurnInput[] = []
@@ -28,7 +29,8 @@ export function claudeConnection(
 
   const failed = (code: FailureCode) => events.error(code, MESSAGES[code])
   /** The conversation does not end for silence while the user speaks or waits for the answer. */
-  const report = () => { if (!closed) events.userSpeaking(hearing || running !== undefined) }
+  const report = () => { if (!closed) events.userSpeaking(hearing || answering()) }
+  const answering = () => running !== undefined && !running.silent
   const speaker = new Speaker(options.audio!, options.speak, {
     speaking: (active) => events.state(active ? 'speaking' : 'listening'), failed,
   })
@@ -36,6 +38,12 @@ export function claudeConnection(
   let dialogue: Dialogue | undefined
 
   function heard(words: string, startedAt: number, interrupted: string | undefined, answer: 'yes' | 'no' | 'other') {
+    if (answer !== 'other' && decisionOf(words) === answer && events.decided(startedAt, answer === 'yes')) {
+      if (!running?.silent) stop()
+      // Claude does not wait long for the results of its calls.
+      if (results.length) requestReply(true)
+      return
+    }
     events.said(startedAt, answer)
     // The user went on speaking, so an answer to the earlier words is not wanted.
     stop()
@@ -58,20 +66,21 @@ export function claudeConnection(
     waiting = [...input.filter((entry) => entry.type !== 'result'), ...waiting]
   }
 
-  function requestReply() {
-    replyWanted = true
+  function requestReply(silent = false) {
+    if (replyWanted !== 'spoken') replyWanted = silent ? 'silent' : 'spoken'
     if (!ready || closed || running || outstanding.size) return
     const input = [...results, ...waiting]
-    replyWanted = false
+    const own = replyWanted === 'silent'
+    replyWanted = undefined
     if (!input.length) return
     results = []
     waiting = []
-    void run(input)
+    void run(input, own)
   }
 
-  async function run(input: TurnInput[]) {
+  async function run(input: TurnInput[], silent: boolean) {
     const controller = new AbortController()
-    const own: NonNullable<typeof running> = running = { controller, input, accepted: false }
+    const own: NonNullable<typeof running> = running = { controller, input, accepted: false, silent }
     report()
     try {
       const answer = await options.turn(input, controller.signal)
@@ -79,17 +88,17 @@ export function claudeConnection(
       let done = false
       for await (const event of answer) {
         if (controller.signal.aborted) return
-        if (event.type === 'text') speaker.say(event.text)
+        if (event.type === 'text') { if (!silent) speaker.say(event.text) }
         else if (event.type === 'error') return events.error('turn-failed', event.message)
         else {
           done = true
           running = undefined
-          speaker.finish()
+          if (!silent) speaker.finish()
           report()
           for (const call of event.calls) outstanding.add(call.callId)
           if (event.calls.length) events.toolCalls(event.calls)
           if (event.limitReached) events.limit()
-          else if (replyWanted) requestReply()
+          else if (replyWanted) requestReply(replyWanted === 'silent')
         }
       }
       if (!done && !controller.signal.aborted) events.error('turn-lost')
@@ -110,9 +119,9 @@ export function claudeConnection(
       recognizer = new ServiceRecognizer(open(options.audio!, media), options.hear, () => speaker.sentence !== undefined)
       dialogue = new Dialogue({
         turn: heard,
-        busy: () => running !== undefined || outstanding.size > 0,
+        busy: () => answering() || outstanding.size > 0,
         awaiting: options.awaitingAnswer,
-        interrupted: stop,
+        interrupted: () => { if (!running?.silent) stop() },
         objected: (unclear) => { if (!closed) events.objected(unclear) },
         hearing(active) {
           if (active === hearing) return
@@ -129,10 +138,11 @@ export function claudeConnection(
       if (closed) return
       ready = true
       recognizer.send()
-      if (replyWanted) requestReply()
+      if (replyWanted) requestReply(replyWanted === 'silent')
     },
     examined: () => recognizer?.examined() ?? Promise.resolve(),
-    say(sentence) {
+    say(sentence, instead) {
+      if (instead) speaker.silence()
       speaker.say(sentence)
       speaker.finish()
     },

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Confirmation } from '../../shared/types.ts'
 import { ApiError } from '../src/api.ts'
-import { ConversationController, type Dependencies } from '../src/conversation.ts'
+import { ConversationController, REVIEW_SENTENCES, type Dependencies } from '../src/conversation.ts'
 import { answer, confirmation as critical, fakes, flush } from './support.ts'
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -42,7 +42,7 @@ function setup() {
 }
 
 describe('the time of a review', () => {
-  it('stores after 15 seconds of silence and has the assistant say so', async () => {
+  it('stores after 15 seconds of silence and says so without the model', async () => {
     const test = setup()
     await test.open()
     expect(test.view()).toMatchObject({ confirmation: review, countdown: 15 })
@@ -54,7 +54,8 @@ describe('the time of a review', () => {
     expect(test.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'rev-1', true, 'timeout')
     expect(test.view()).toMatchObject({ confirmation: null, countdown: null, message: 'Saved.' })
     expect(test.sent('notify').at(-1)).toMatchObject({ text: expect.stringContaining('confirmed automatically') })
-    expect(test.world.connection.sent.at(-1)).toEqual({ kind: 'reply' })
+    expect(test.sent('say').at(-1)).toEqual({ kind: 'say', text: REVIEW_SENTENCES.en!.saved })
+    expect(test.world.connection.sent.at(-1)!.kind).not.toBe('reply')
     await pass(60_000)
     expect(test.api.confirm).toHaveBeenCalledOnce()
   })

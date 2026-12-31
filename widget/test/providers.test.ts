@@ -7,7 +7,7 @@ import type { ConnectionEvents, ProviderConnection } from '../src/provider/types
 import { fakeAudio, fakeMicrophone } from './support.ts'
 
 const events = () => ({
-  state: vi.fn(), userSpeaking: vi.fn(), said: vi.fn(), objected: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
+  state: vi.fn(), userSpeaking: vi.fn(), said: vi.fn(), decided: vi.fn((_startedAt: number, _confirm: boolean) => false), objected: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
 }) satisfies ConnectionEvents
 
 function fakePeer() {

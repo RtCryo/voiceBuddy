@@ -24,7 +24,7 @@ async function connected(options: { accept?: boolean; awaiting?: () => boolean }
   const ear = fakeEar()
   const microphone = fakeMicrophone()
   const handlers = {
-    state: vi.fn(), userSpeaking: vi.fn(), said: vi.fn(), objected: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
+    state: vi.fn(), userSpeaking: vi.fn(), said: vi.fn(), decided: vi.fn((_startedAt: number, _confirm: boolean) => false), objected: vi.fn(), toolCalls: vi.fn(), usage: vi.fn(), limit: vi.fn(), error: vi.fn(),
   } satisfies ConnectionEvents
   const turns: Turn[] = []
   const turn = (input: TurnInput[], signal: AbortSignal) => {
@@ -492,12 +492,20 @@ describe('answers to a review', () => {
     return test
   }
 
-  it.each(['Да.', 'Ja', 'нет', 'no', 'так', 'genau'])('takes "%s" during the question, and stops speaking', async (word) => {
+  it.each([['нет', false], ['no', false], ['Да.', true], ['Ja', true], ['так', true], ['genau', true]] as const)('takes "%s" during the question, and stops speaking', async (word, nearby) => {
     const test = await asking()
-    await test.say(word)
+    await test.say(word, { nearby })
     expect(test.handlers.state).toHaveBeenLastCalledWith('listening')
     expect(test.last()).toEqual(words(word))
     expect(test.handlers.said).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['Да.', 'Ja', 'Sure.'])('does not trust "%s" from afar during the question, but notices it', async (word) => {
+    const test = await asking()
+    await test.say(word)
+    expect(test.turns).toHaveLength(1)
+    expect(test.handlers.state).toHaveBeenLastCalledWith('speaking')
+    expect(test.handlers.objected).toHaveBeenCalledExactlyOnceWith(true)
   })
 
   it.each(['Да.', 'Ja', 'нет', 'no'])('takes "%s" after the question', async (word) => {
@@ -560,11 +568,11 @@ describe('answers to a review', () => {
     const test = await asking()
     const began = test.ear.begins()
     await pass(300)
-    test.ear.text('да', began, { final: false })
+    test.ear.text('нет', began, { final: false })
     await pass(200)
     expect(test.handlers.state).toHaveBeenLastCalledWith('speaking')
     expect(test.turns).toHaveLength(1)
-    test.ear.text('да', began)
+    test.ear.text('нет', began)
     await pass(200)
     expect(test.turns).toHaveLength(2)
   })

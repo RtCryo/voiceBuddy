@@ -16,7 +16,7 @@ export const RESERVED_TOOLS = [OPEN_PRODUCT, END_TOOL, CONFIRM_TOOL, CANCEL_TOOL
 
 const AWAITING: Record<ConfirmationKind, string> = {
   critical: 'Ask the user to press Confirm on screen.',
-  review: 'The details are on screen. Ask briefly whether everything is right, without reading them out.',
+  review: 'The details are on screen. Ask the user briefly to confirm them, without reading them out.',
 }
 const STILL_WAITING: Record<ConfirmationKind, string> = {
   critical: 'A confirmation is still waiting on screen, so nothing was changed. Ask the user to press Confirm or Cancel.',
@@ -307,6 +307,7 @@ export class Conversations {
         response.confirmation = {
           id: conversation.pending.id,
           kind,
+          ...(new Set(previews.map((preview) => preview.product)).size === 1 && { product: previews[0]!.product }),
           title: previews.length === 1 ? previews[0]!.title : `Confirm ${previews.length} actions`,
           items: previews.flatMap((preview) => previews.length === 1
             ? preview.items

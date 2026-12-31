@@ -23,6 +23,8 @@ export type ConfirmationItem = { text: string; details?: string; fields?: { labe
 export type Confirmation = {
   id: string
   kind: ConfirmationKind
+  /** Whose actions these are, if all belong to one product. */
+  product?: string
   title: string
   items: ConfirmationItem[]
   danger: boolean

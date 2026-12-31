@@ -63,13 +63,67 @@ const AGAINST = wordSet(`
 
 /**
  * What a turn says about an open review. `yes`: it clearly agrees, with a word that the assistant has not
- * just said itself. `no`: it holds a refusal, a "but", or a stop word. `other`: neither.
+ * just said itself, or `exactly` that word. `no`: it holds a refusal, a "but", or a stop word. `other`: neither.
  */
-export function answerOf(heard: string, spoken: string): 'yes' | 'no' | 'other' {
+export function answerOf(heard: string, spoken: string, exactly = false): 'yes' | 'no' | 'other' {
   const words = wordsOf(heard)
   if (words.some((word) => AGAINST.has(word) || isStopWord(word, false))) return 'no'
   const own = wordsOf(spoken)
-  return words.some((word) => AGREEMENTS.has(word) && !own.some((other) => alike(word, other))) ? 'yes' : 'other'
+  return words.some((word) => AGREEMENTS.has(word) && !own.some((other) => exactly ? word === other : alike(word, other))) ? 'yes' : 'other'
+}
+
+const phraseList = (phrases: string) => phrases.trim().split(/\s*[\n,]\s*/).map((phrase) => wordsOf(phrase))
+
+/** Answers that need no model to understand them. Longer ones come first, so "не сохраняй" is not half a yes. */
+const CLEAR = ([
+  ['no', phraseList(`
+    no, nope, cancel, cancel it, don't save, don't save it, do not save, do not save it
+    nein, nee, nicht speichern, abbrechen, abbruch, bitte nicht
+    нет, не надо, не нужно, не сохраняй, не сохраняйте, не сохранять, не записывай, отмени, отмените, отменить, отменяй, отмена
+    ні, не треба, не потрібно, не зберігай, не зберігайте, не зберігати, скасуй, скасуйте, скасувати
+    non, annule, annulez, annuler, n'enregistre pas, n'enregistrez pas, ne pas enregistrer
+  `)],
+  ['yes', phraseList(`
+    yes, yeah, yep, yup, sure, ok, okay, correct, right, that's right, that is right, all right, confirm, save, save it, i confirm
+    ja, jawohl, jo, jap, genau, richtig, stimmt, das stimmt, passt, passt so, korrekt, alles richtig, alles korrekt
+    speichern, speicher, speichere, bestätigen, bestätige, ich bestätige, in ordnung, einverstanden
+    да, ага, угу, верно, все верно, правильно, все правильно, точно, конечно, хорошо, ок, окей, ладно, все так
+    сохрани, сохраняй, сохраните, сохранить, подтверждаю, подтверди, я подтверждаю, согласен, согласна
+    так, вірно, все вірно, правильно, звісно, добре, гаразд, збережи, зберігай, збережіть, зберегти, підтверджую, згоден, згодна
+    oui, ouais, d'accord, exact, c'est exact, c'est bien ça, c'est ça, correct, enregistre, enregistrez, enregistrer, je confirme, confirme, confirmé
+  `)],
+  // Says neither.
+  [undefined, phraseList('please, thanks, thank you, bitte, danke, спасибо, пожалуйста, будь ласка, дякую, merci, s\'il te plaît, s\'il vous plaît')],
+] as const).flatMap(([answer, phrases]) => phrases.map((phrase) => ({ answer, phrase })))
+  .sort((a, b) => b.phrase.length - a.phrase.length)
+
+/**
+ * A clear answer to a review: nothing but agreements, or nothing but refusals. Everything else, such as a
+ * correction or "да нет", is for the model.
+ */
+export function decisionOf(heard: string): 'yes' | 'no' | undefined {
+  const words = wordsOf(heard)
+  let decision: 'yes' | 'no' | undefined
+  for (let at = 0; at < words.length;) {
+    const found = CLEAR.find(({ phrase }) => phrase.every((word, index) => word === words[at + index]))
+    if (!found || (decision && found.answer && found.answer !== decision)) return
+    decision ??= found.answer
+    at += found.phrase.length
+  }
+  return decision
+}
+
+/**
+ * What follows the assistant's question in a phrase in which the microphone picked up both. Empty unless
+ * the question is there up to its last word, because a rest of it may be misheard as anything.
+ */
+export function afterQuestion(heard: string, spoken: string) {
+  const own = wordsOf(spoken)
+  const words = wordsOf(heard)
+  const last = own.at(-1)
+  if (last === undefined || words.filter((word) => !isNeutral(word) && own.some((other) => alike(word, other))).length < 2) return ''
+  const end = words.findLastIndex((word) => alike(word, last))
+  return end < 0 ? '' : words.slice(end + 1).join(' ')
 }
 
 /** Of all languages, because the recognition may write a lone "Стоп" as "Stop". */

@@ -173,18 +173,17 @@ describe('the answer to the question', () => {
     return test
   }
 
-  it('stores after a yes, and the model learns what was asked', async () => {
+  it('stores after a yes, and the model learns what was asked with the next turn', async () => {
     const test = await questioned()
-    test.replies.push({ calls: ['confirm_actions'] })
     await test.say('Да')
-    await pass(1000)
     expect(test.stored()).toEqual([['s1', 'rev-1', true, 'speech']])
+    await pass(3000)
+    await test.say('Что у меня завтра')
     expect(test.texts().some((text) => text.includes(ASKED))).toBe(true)
   })
 
   it('discards after a no', async () => {
     const test = await questioned()
-    test.replies.push({ calls: ['cancel_actions'] })
     await test.say('Нет')
     await pass(60_000)
     expect(test.world.api.confirm).toHaveBeenCalledExactlyOnceWith('s1', 'rev-1', false, 'speech')

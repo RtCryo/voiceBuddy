@@ -73,6 +73,20 @@ export const ASK_AGAIN: Readonly<Record<string, string>> = {
   fr: 'Pardon ? J’enregistre ?',
 }
 
+type Sentences = { appointment: string; other: string; saved: string; canceled: string }
+
+/**
+ * What the widget itself says about a review, so that nobody waits for the model. The microphone may pick up
+ * the questions, so no question is a clear answer.
+ */
+export const REVIEW_SENTENCES: Readonly<Record<string, Sentences>> = {
+  en: { appointment: 'Please confirm the appointment details.', other: 'Please confirm the details.', saved: 'Done, it is saved.', canceled: 'Okay, canceled.' },
+  de: { appointment: 'Bitte bestätige die Angaben zum Termin.', other: 'Bitte bestätige die Angaben.', saved: 'Fertig, gespeichert.', canceled: 'Gut, abgebrochen.' },
+  ru: { appointment: 'Подтвердите данные встречи.', other: 'Подтвердите данные.', saved: 'Готово, сохранено.', canceled: 'Хорошо, отменено.' },
+  uk: { appointment: 'Підтвердіть дані зустрічі.', other: 'Підтвердіть дані.', saved: 'Готово, збережено.', canceled: 'Добре, скасовано.' },
+  fr: { appointment: 'Confirmez les détails du rendez-vous.', other: 'Confirmez les détails.', saved: 'C’est enregistré.', canceled: 'D’accord, annulé.' },
+}
+
 const MICROPHONE_BLOCKED = 'The microphone is blocked. Allow it for this site in your browser, then press again.'
 
 /** How long to let the assistant finish a sentence before ending on request or at the limit. */
@@ -122,6 +136,8 @@ export class ConversationController {
   /** When the confirmation window opened, and when the latest words that agreed began. */
   #openedAt = 0
   #agreedAt = -Infinity
+  /** When the latest words that became a turn began. */
+  #saidAt = -Infinity
   /** Confirmations on their way to the server. */
   #deciding = 0
   #limit = false
@@ -258,6 +274,7 @@ export class ConversationController {
       userSpeaking: (active) => { if (generation === this.#generation) { this.#userSpeaking = active; this.#refresh() } },
       said: (startedAt, answer = 'yes') => {
         if (generation !== this.#generation) return
+        this.#saidAt = Math.max(this.#saidAt, startedAt)
         if (answer === 'yes') this.#agreedAt = Math.max(this.#agreedAt, startedAt)
         else if (answer === 'no') this.#agreedAt = -Infinity
         // The model answers the turn, so it is the one that asks.
@@ -268,6 +285,13 @@ export class ConversationController {
         if (generation !== this.#generation) return
         if (unclear && this.#question === 'none') this.#question = 'due'
         this.#noticed()
+      },
+      decided: (startedAt, confirm) => {
+        // After the daily limit only a press or time decides.
+        if (generation !== this.#generation || this.#limit || this.#view.confirmation?.kind !== 'review'
+          || startedAt - NOTICE_MS <= this.#openedAt) return false
+        void this.#decide(confirm, 'speech', true)
+        return true
       },
       toolCalls: (calls) => { if (generation === this.#generation) void this.#toolCalls(calls, generation) },
       usage: (usage) => { if (generation === this.#generation) void this.#usage(usage, generation) },
@@ -368,6 +392,28 @@ export class ConversationController {
     } else if (this.#working > 0) this.#objected = true
   }
 
+  /** The sentences that the widget says itself; none where the provider speaks. */
+  get #sentences() {
+    return this.#limit || !this.#connection?.say ? undefined
+      : REVIEW_SENTENCES[primaryLanguage(conversationLanguage(this.#config!.language, navigator.language))]
+  }
+
+  /**
+   * Asks the user itself to confirm the details, unless another result may have to be told too. Returns
+   * whether it did.
+   */
+  #askToConfirm(calls: ToolCall[], outputs: Map<string, unknown>, { product }: Confirmation) {
+    const sentences = this.#sentences
+    const waiting = calls.filter(({ name }) => ![CANCEL_TOOL, CONFIRM_TOOL, END_TOOL].includes(name))
+      .map(({ callId }) => outputs.get(callId) as { status?: string } | null)
+    if (!sentences || !waiting.every((output) => output?.status === 'awaiting_confirmation')) return false
+    const sentence = product === 'calendarbuddy' ? sentences.appointment : sentences.other
+    for (const output of waiting)
+      Object.assign(output!, { message: `The details are on screen, and the user was already asked aloud: "${sentence}" Reply only OK and wait.` })
+    this.#connection!.say!(sentence)
+    return true
+  }
+
   /** Asks what the user meant, without a request to the model. Once per review. */
   #askAgain() {
     if (this.#question !== 'due' || this.#view.confirmation?.kind !== 'review') return
@@ -421,6 +467,7 @@ export class ConversationController {
     const outputs = new Map<string, unknown>()
     const remote: ToolCall[] = []
     let ending = false
+    let asked = false
     // A response that also cancels does not agree to what it cancels.
     const cancelling = calls.some((call) => call.name === CANCEL_TOOL)
     if (this.#working === 0) this.#objected = false
@@ -455,7 +502,10 @@ export class ConversationController {
         if (generation !== this.#generation) return
         for (const result of response.results) outputs.set(result.callId, result.output)
         if (response.tools) connection.updateTools(response.tools)
-        if (response.confirmation) this.#ask(response.confirmation)
+        if (response.confirmation) {
+          this.#ask(response.confirmation)
+          asked = response.confirmation.kind === 'review' && this.#askToConfirm(calls, outputs, response.confirmation)
+        }
       } catch (error) {
         if (generation !== this.#generation) return
         if (error instanceof ApiError && error.status === 401) return this.#signedOut()
@@ -472,7 +522,10 @@ export class ConversationController {
     }
     // The assistant has already said goodbye when it only ends the conversation.
     // After the daily limit no further answer is asked for.
-    if (!(ending && calls.length === 1) && !this.#limit) connection.requestReply()
+    // The question has been asked, and nobody has spoken since: a confirmation by the model alone is no news.
+    const early = this.#sentences && this.#view.confirmation?.kind === 'review' && this.#saidAt <= this.#openedAt
+      && calls.every((call) => call.name === CONFIRM_TOOL)
+    if (!(ending && calls.length === 1) && !this.#limit) connection.requestReply(...(asked || early ? [true] : []))
     this.#refresh()
   }
 
@@ -483,7 +536,7 @@ export class ConversationController {
     if (waiting.kind !== 'review')
       return { error: 'Only a press can confirm this. Ask the user to press Confirm on screen.' }
     if (cancelling || this.#agreedAt - NOTICE_MS <= this.#openedAt)
-      return { error: 'The user has not agreed since the details appeared, so nothing was stored. Ask whether everything is right, or ask to press Confirm.' }
+      return { error: 'The user has not agreed since the details appeared, so nothing was stored. Unless they were just asked, ask them to confirm the details or to press Confirm.' }
     return await this.#decide(true, 'speech')
   }
 
@@ -522,7 +575,7 @@ export class ConversationController {
       this.#held = undefined
       // At the limit nothing more is said; otherwise the assistant still tells the result.
       if (this.#limit || this.#view.confirmation) return this.#endAfterReview(reason)
-      this.#closing = { reason, spoke: false, latest: setTimeout(() => this.#endAfterReview(this.#closing!.reason), CLOSING_MAX_MS) }
+      this.#closing = { reason, spoke: this.#speaking, latest: setTimeout(() => this.#endAfterReview(this.#closing!.reason), CLOSING_MAX_MS) }
     }
     const closing = this.#closing
     if (!closing) return
@@ -587,15 +640,15 @@ export class ConversationController {
 
   /**
    * Closes the window and confirms or cancels once. Returns the result for the model. What the model did
-   * not ask for itself is reported to it.
+   * not ask for itself is reported to it; `direct` says that the user's words came past it.
    */
-  async #decide(confirm: boolean, by: Decider): Promise<unknown> {
+  async #decide(confirm: boolean, by: Decider, direct = false): Promise<unknown> {
     const confirmation = this.#view.confirmation
     if (!confirmation || !this.#session) return
     const generation = this.#generation
     const review = confirmation.kind === 'review'
     // A press on Confirm or Cancel, and the time of a review, are news to the model.
-    const report = by === 'button' || (review && by === 'timeout')
+    const report = direct || by === 'button' || (review && by === 'timeout')
     clearTimeout(this.#confirmTimer)
     this.#stopCount()
     this.#deciding++
@@ -603,11 +656,13 @@ export class ConversationController {
     this.#set({ confirmation: null, countdown: null })
     let output: unknown
     let message: string
+    let known = false
     try {
       const result = await this.#deps.api.confirm(this.#session, confirmation.id, confirm, ...(by === 'button' ? [] : [by]))
       if (result.changed.length) this.#options.onChanged?.(result.changed)
       output = { outcome: result.outcome, results: result.results }
       const failed = result.results.find((entry) => !entry.ok)
+      known = !failed
       if (!confirm) message = review ? 'Nothing was saved.' : 'Cancelled.'
       else if (!review) message = failed ? 'Some actions failed.' : 'Done.'
       else message = failed ? `Not saved: ${String((failed.output as { error?: unknown } | null)?.error ?? 'the product refused it.')}` : 'Saved.'
@@ -621,12 +676,17 @@ export class ConversationController {
     }
     if (generation !== this.#generation) return
     this.#outcome = message
+    const sentences = review && known && report ? this.#sentences : undefined
+    const told = sentences && (confirm ? sentences.saved : sentences.canceled)
+    // Before the end that may wait for this review is carried out.
+    if (told) this.#connection!.say!(told, true)
+    // Beginning to speak clears the line, so this comes after it.
     this.#set({ message })
     this.#deciding--
     if (report && !this.#limit) {
       const what = by === 'timeout' ? 'Nobody answered, so the details on screen were confirmed automatically. ' : ''
-      this.#connection?.notify(`${what}Confirmation result: ${JSON.stringify(output)}. Tell the user briefly.`)
-      this.#connection?.requestReply()
+      this.#connection?.notify(`${what}Confirmation result: ${JSON.stringify(output)}. ${told ? `The user was told: "${told}"` : 'Tell the user briefly.'}`)
+      if (!told) this.#connection?.requestReply()
     }
     this.#refresh()
     return output
