@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.0](https://github.com/RtCryo/voiceBuddy/compare/v3.1.1...v3.2.0) (2026-12-31)
+
+
+### Features
+
+* answer reviews directly in the widget ([#26](https://github.com/RtCryo/voiceBuddy/issues/26)) ([d8a7c86](https://github.com/RtCryo/voiceBuddy/commit/d8a7c865ccffac14a131ed04c787ab2604da0667))
+* choose how fast the voices of Claude's answers speak ([#27](https://github.com/RtCryo/voiceBuddy/issues/27)) ([8a88460](https://github.com/RtCryo/voiceBuddy/commit/8a8846063da2bef18c0afd6bd0c4a1f5b75b40a8))
+
 ## [3.1.1](https://github.com/RtCryo/voiceBuddy/compare/v3.1.0...v3.1.1) (2026-12-30)
 
 
