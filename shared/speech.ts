@@ -11,6 +11,10 @@ export const DEFAULT_VOICES: Readonly<Record<string, string>> =
 
 export const DEFAULT_TEMPERATURE = 0.3
 export const MAX_TEMPERATURE = 1.5
+/** How fast the voices speak, as a factor of their own speed. The pitch stays the same. */
+export const DEFAULT_SPEED = 1
+export const MIN_SPEED = 0.7
+export const MAX_SPEED = 1.5
 
 export const knowsLanguage = (language: string) => Object.hasOwn(SPEECH_VOICES, language)
 

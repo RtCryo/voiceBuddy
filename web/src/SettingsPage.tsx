@@ -300,9 +300,9 @@ function VoiceModel({ view, run, fieldErrors, onTest }: FormProps & { onTest: (p
             <Select label="Model" value={composed.model} options={plain(provider.models)} error={fieldErrors.model}
               onChange={(model) => set({ composed: { ...composed, model } })} />
             {credential}
-            <SpeechFields language={draft.language} voices={draft.pokkaVoices} temperature={draft.speechTemperature} ready={view.speechReady}
-              errors={{ voice: fieldErrors.pokkaVoices, temperature: fieldErrors.speechTemperature }}
-              onVoices={(pokkaVoices) => set({ pokkaVoices })} onTemperature={(speechTemperature) => set({ speechTemperature })} />
+            <SpeechFields language={draft.language} voices={draft.pokkaVoices} temperature={draft.speechTemperature} speed={draft.speechSpeed} ready={view.speechReady}
+              errors={{ voice: fieldErrors.pokkaVoices, temperature: fieldErrors.speechTemperature, speed: fieldErrors.speechSpeed }}
+              onVoices={(pokkaVoices) => set({ pokkaVoices })} onTemperature={(speechTemperature) => set({ speechTemperature })} onSpeed={(speechSpeed) => set({ speechSpeed })} />
           </>
         )}
       </div>

@@ -16,7 +16,7 @@ export class SpeechError extends Error {
 
 const asFailure = (error: unknown) => error instanceof SpeechError ? error : new SpeechError('speech-unavailable')
 
-export type Voice = { language: string; voice: string; temperature: number }
+export type Voice = { language: string; voice: string; temperature: number; speed: number }
 
 const READY_TIMEOUT_MS = 1000
 const READY_KEPT_MS = 5000

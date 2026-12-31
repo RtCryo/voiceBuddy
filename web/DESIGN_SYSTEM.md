@@ -55,12 +55,12 @@ A surface with an `h2`, hints where they explain a setting, fields in two column
 
 The key or token of the selected provider stands below the model: a heading, what is saved and how to get one, the field with "Save", and then "Test" and "Remove".
 
-### Voice, temperature, and sample
+### Voice, temperature, speed, and sample
 
-For Claude's mode the voice and the temperature stand beside each other.
+For Claude's mode the voice has a row of its own, and below it the temperature and the speed stand beside each other.
 
 - A language with one voice shows its name as text, as high as a field.
-- The temperature is a native range input, 46 px high as its target, in the accent color, with its value in the label. It has the shared focus outline, a danger border when invalid, and an opacity of 0.6 when disabled. Arrow keys, pointer, and touch change it.
+- The temperature and the speed are native range inputs, each 46 px high as its target, in the accent color, with their value in the label. They have the shared focus outline, a danger border when invalid, and an opacity of 0.6 when disabled. Arrow keys, pointer, and touch change it.
 - "Listen" is a secondary button that becomes "Stop" while the sample plays. A failure stands beside it as an alert; while speech is not available, a hint takes its place.
 
 ### Readiness

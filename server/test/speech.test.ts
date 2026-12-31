@@ -159,10 +159,10 @@ describe('sound of the user', () => {
 })
 
 describe('speech of the assistant', () => {
-  it('arrives as it is made, in the language, voice, and temperature of the opening', async () => {
+  it('arrives as it is made, in the language, voice, temperature, and speed of the opening', async () => {
     const app = await conversation()
     const { settings } = (await app.request('GET', '/api/settings')).body
-    await app.request('PUT', '/api/settings', { ...settings, pokkaVoices: { ru: 'ru' }, speechTemperature: 1 })
+    await app.request('PUT', '/api/settings', { ...settings, pokkaVoices: { ru: 'ru' }, speechTemperature: 1, speechSpeed: 1.3 })
     const { promise, resolve } = Promise.withResolvers<void>()
     app.service.state.finish = promise
     const response = await app.post(`${app.base}/speech`, { text: 'Готово.', voice: 'de', temperature: 9 })
@@ -175,11 +175,11 @@ describe('speech of the assistant', () => {
     expect((await reader.read()).value).toEqual(new Uint8Array([2, 0]))
     expect((await reader.read()).done).toBe(true)
     expect(JSON.parse(app.service.of('/speech')[0]!.body.toString()))
-      .toEqual({ text: 'Готово.', language: 'ru', voice: 'ru-f', temperature: 0.3 })
+      .toEqual({ text: 'Готово.', language: 'ru', voice: 'ru-f', temperature: 0.3, speed: 1 })
 
     const next = await app.open()
     await read(await app.post(`/voice/api/sessions/${next.body.sessionId}/speech`, { text: 'Готово.' }))
-    expect(JSON.parse(app.service.of('/speech')[1]!.body.toString())).toMatchObject({ voice: 'ru', temperature: 1 })
+    expect(JSON.parse(app.service.of('/speech')[1]!.body.toString())).toMatchObject({ voice: 'ru', temperature: 1, speed: 1.3 })
   })
 
   it('is refused for others, without a valid sentence, and after the end', async () => {
@@ -217,7 +217,7 @@ describe('speech of the assistant', () => {
 })
 
 describe('sample', () => {
-  const sample = { language: 'ru', voice: 'ru', temperature: 1.2 }
+  const sample = { language: 'ru', voice: 'ru', temperature: 1.2, speed: 0.8 }
 
   it('speaks a fixed text with the values of the request', async () => {
     const app = await start()
@@ -234,6 +234,7 @@ describe('sample', () => {
     expect((await app.post(url, sample, { as: null })).status).toBe(401)
     for (const [change, field] of [
       [{ voice: 'de' }, 'pokkaVoices'], [{ language: 'es' }, 'pokkaVoices'], [{ temperature: 2 }, 'speechTemperature'], [{ temperature: '1' }, 'speechTemperature'],
+      [{ speed: 0.6 }, 'speechSpeed'], [{ speed: 1.6 }, 'speechSpeed'], [{ speed: undefined }, 'speechSpeed'],
     ] as const) {
       const response = await app.post(url, { ...sample, ...change })
       expect([response.status, Object.keys((await answer(response)).fieldErrors!)]).toEqual([400, [field]])

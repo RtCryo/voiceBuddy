@@ -1,4 +1,6 @@
-import { DEFAULT_TEMPERATURE, DEFAULT_VOICES, knowsLanguage, MAX_TEMPERATURE, SPEECH_VOICES } from '../../shared/speech.ts'
+import {
+  DEFAULT_SPEED, DEFAULT_TEMPERATURE, DEFAULT_VOICES, knowsLanguage, MAX_SPEED, MAX_TEMPERATURE, MIN_SPEED, SPEECH_VOICES,
+} from '../../shared/speech.ts'
 import type { ComposedSettings, Mode, Price, RealtimeSettings, Settings } from '../../shared/types.ts'
 import type { Database } from './db.ts'
 import type { ProviderAdapter } from './providers/types.ts'
@@ -48,6 +50,12 @@ export function checkTemperature(value: unknown): number {
   return value
 }
 
+export function checkSpeed(value: unknown): number {
+  if (typeof value !== 'number' || !(value >= MIN_SPEED && value <= MAX_SPEED))
+    throw new SettingsError('speechSpeed', `Enter a number from ${MIN_SPEED} to ${MAX_SPEED}`)
+  return value
+}
+
 /** Languages that are not named keep their voice. */
 function pokkaVoices(input: unknown, current: Values['pokkaVoices']): Values['pokkaVoices'] {
   if (typeof input !== 'object' || input === null || Array.isArray(input))
@@ -86,6 +94,7 @@ export class SettingsStore {
       composed: { assistant: text?.id ?? '', model: text?.models()[0] ?? '' },
       pokkaVoices: { ...DEFAULT_VOICES },
       speechTemperature: DEFAULT_TEMPERATURE,
+      speechSpeed: DEFAULT_SPEED,
       language: 'auto',
       silenceTimeoutSeconds: 30,
       maxDurationSeconds: 600,
@@ -162,6 +171,7 @@ export class SettingsStore {
     // A page opened before an update does not know the field and must not delete it.
     const voices = input.pokkaVoices === undefined ? current.pokkaVoices : pokkaVoices(input.pokkaVoices, current.pokkaVoices)
     const temperature = input.speechTemperature === undefined ? current.speechTemperature : checkTemperature(input.speechTemperature)
+    const speed = input.speechSpeed === undefined ? current.speechSpeed : checkSpeed(input.speechSpeed)
     const language = String(input.language)
     if (language !== 'auto' && !/^[a-z]{2}$/.test(language)) fail('language', 'Choose automatic or a language code')
     if (mode === 'composed' && language !== 'auto' && !knowsLanguage(language))
@@ -177,6 +187,7 @@ export class SettingsStore {
       composed,
       pokkaVoices: voices,
       speechTemperature: temperature,
+      speechSpeed: speed,
       language,
       silenceTimeoutSeconds: whole('silenceTimeoutSeconds', 5, 300),
       maxDurationSeconds: whole('maxDurationSeconds', 30, 3600),

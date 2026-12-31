@@ -17,6 +17,8 @@
   [guide](connecting-a-product.md#critical-or-review))
 - Asking again after an unclear answer: [ask-again-after-unclear-answer](../openspec/changes/archive/2026-12-30-ask-again-after-unclear-answer/proposal.md)
   ([design and findings](../openspec/changes/archive/2026-12-30-ask-again-after-unclear-answer/design.md), [tasks](../openspec/changes/archive/2026-12-30-ask-again-after-unclear-answer/tasks.md))
+- The speed of the spoken answers: [add-speech-speed](../openspec/changes/archive/2026-12-31-add-speech-speed/proposal.md)
+  ([design and measurements](../openspec/changes/archive/2026-12-31-add-speech-speed/design.md), [tasks](../openspec/changes/archive/2026-12-31-add-speech-speed/tasks.md))
 - The settings pages in the style that all products share: [adopt-calendar-ui-style](../openspec/changes/archive/2026-12-30-adopt-calendar-ui-style/proposal.md)
   ([design](../openspec/changes/archive/2026-12-30-adopt-calendar-ui-style/design.md), [tasks](../openspec/changes/archive/2026-12-30-adopt-calendar-ui-style/tasks.md),
   [UI reference](../web/DESIGN_SYSTEM.md))

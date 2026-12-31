@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator
 import numpy as np
 
 from .hearing import Log
+from .stretching import stretched
 
 WORKERS = 2
 
@@ -16,8 +17,9 @@ Synthesize = Callable[[str, str, str, float], Iterator[np.ndarray]]
 class Sentence:
     """One request. Its sound waits here, so a slow listener does not hold the engine."""
 
-    def __init__(self, text: str, language: str, voice: str, temperature: float):
+    def __init__(self, text: str, language: str, voice: str, temperature: float, speed: float = 1.0):
         self.request = (text, language, voice, temperature)
+        self.speed = speed
         self.cancelled = threading.Event()
         self._sound: queue.SimpleQueue[bytes | None | Exception] = queue.SimpleQueue()
 
@@ -64,7 +66,7 @@ class Speaking:
         if sentence.cancelled.is_set():
             return
         try:
-            for samples in self._synthesize(*sentence.request):
+            for samples in stretched(self._synthesize(*sentence.request), sentence.speed):
                 if sentence.cancelled.is_set():
                     return
                 if len(samples):

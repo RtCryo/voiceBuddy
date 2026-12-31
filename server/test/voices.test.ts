@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_VOICES, MAX_SENTENCE, MAX_TEMPERATURE, SPEECH_VOICES } from '../../shared/speech.ts'
+import { DEFAULT_VOICES, MAX_SENTENCE, MAX_SPEED, MAX_TEMPERATURE, MIN_SPEED, SPEECH_VOICES } from '../../shared/speech.ts'
 import { conversationLanguage, primaryLanguage } from '../../shared/voices.ts'
 import { SAMPLES } from '../src/speech.ts'
 
@@ -21,6 +21,8 @@ describe('voices', () => {
       .map(([, language, voices]) => [language, [...voices!.matchAll(/"([^"]+)"/g)].map(([, voice]) => voice)])
     expect(Object.fromEntries(service)).toEqual(SPEECH_VOICES)
     expect(python).toContain(`MAX_TEMPERATURE = ${MAX_TEMPERATURE}\n`)
+    expect(python).toContain(`MIN_SPEED = ${MIN_SPEED}\n`)
+    expect(python).toContain(`MAX_SPEED = ${MAX_SPEED}\n`)
     expect(python).toContain(`MAX_TEXT = ${MAX_SENTENCE}\n`)
     expect(Object.keys(SAMPLES)).toEqual(Object.keys(SPEECH_VOICES))
   })

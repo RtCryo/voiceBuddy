@@ -42,7 +42,7 @@ The settings offer two modes: **OpenAI**, where one model hears and speaks, and 
    browser. The token is valid for one year. Do not share it or commit it.
 2. In the voice settings under **Voice model**, select the mode Claude, enter the token below the model, and save.
 3. Choose the language under **Conversation**. "Automatic" means the language of the browser.
-4. Under **Voice model**, choose the voice and its temperature, and listen to a sample.
+4. Under **Voice model**, choose the voice, its temperature, and its speed, and listen to a sample.
 
 The subscription is for your own use. Anthropic's
 [terms](https://code.claude.com/docs/en/legal-and-compliance) do not allow using it on behalf of other people. The costs
