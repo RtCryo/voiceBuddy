@@ -3,8 +3,11 @@ import type { SettingsView, UsageView } from '../../shared/types.ts'
 import { api, RequestError } from './api.ts'
 import { AppShell, type Page } from './AppShell.tsx'
 import { ErrorNotice } from './ErrorNotice.tsx'
+import { TrashIcon } from './Icons.tsx'
+import { IconButton } from './IconButton.tsx'
 import { PageMessage } from './PageMessage.tsx'
 import { signOut, useSession } from './session.ts'
+import { languageName, primaryLanguage } from '../../shared/voices.ts'
 import { SpeechFields } from './SpeechFields.tsx'
 
 const LANGUAGES = [['auto', 'Automatic'], ['en', 'English'], ['de', 'German'], ['fr', 'French'], ['ru', 'Russian'], ['uk', 'Ukrainian']]
@@ -98,7 +101,8 @@ export function SettingsPage() {
 
   return (
     <AppShell page={page} ready={ready}>
-      <div className="page-heading"><h1>{PAGES[page]}</h1></div>
+      {/* The switch of voice control stands beside this heading, so that page brings its own. */}
+      {!(page === 'model' && form && usage) && <div className="page-heading"><h1>{PAGES[page]}</h1></div>}
       {!view || !usage || !form ? (
         loadError ? <ErrorNotice message={loadError} onRetry={() => void load()} /> : <p className="hint" role="status">Loading…</p>
       ) : (
@@ -113,10 +117,8 @@ export function SettingsPage() {
               <Prices view={view} run={run} />
             </>
           )}
-          {view.settings.changedBy && (
-            <p className="hint">
-              Last changed by {view.settings.changedBy} on {new Date(view.settings.changedAt!).toLocaleString('en-GB')}.
-            </p>
+          {view.settings.changedBy && page !== 'model' && page !== 'conversation' && (
+            <LastChange settings={view.settings} />
           )}
         </div>
       )}
@@ -125,6 +127,15 @@ export function SettingsPage() {
         failure={signingOutFailed ? { message: 'You are still signed in. Signing out did not succeed.', onRetry: () => void signOut() } : undefined} />
     </AppShell>
   )
+}
+
+function LastChange({ settings }: { settings: Values }) {
+  return <p className="hint">Last changed by {settings.changedBy} on {new Date(settings.changedAt!).toLocaleString('en-GB')}.</p>
+}
+
+/** A card of a page with one Save button below all of its groups. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="surface group"><h2>{title}</h2><div className="group-fields">{children}</div></section>
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -179,45 +190,57 @@ function Select({ value, options, onChange, ...field }: {
   )
 }
 
-/** The key or token of the provider that is selected, also before the selection is saved. */
+/** The key or token of the provider that is selected, also before the selection is saved. It has buttons of its own. */
 function Credential({ provider, model, active, run, onTest }: {
   provider: Provider; model: string; active: boolean; run: Run; onTest: (provider: string, model: string) => void
 }) {
   const [value, setValue] = useState('')
+  const [replacing, setReplacing] = useState(false)
+  const id = useId()
   const { name } = provider.credential
+  const entering = replacing || !provider.key.set
+  const leave = () => {
+    setValue('')
+    setReplacing(false)
+  }
 
   async function save() {
-    if (value && await run(() => api('PUT', `/api/settings/keys/${provider.id}`, { key: value }), `The ${name} is saved.`)) setValue('')
+    if (value && await run(() => api('PUT', `/api/settings/keys/${provider.id}`, { key: value }), `The ${name} is saved.`)) leave()
   }
 
   return (
-    <div className="col-span-full grid gap-2" role="group" aria-label={`${provider.name} ${name}`}>
-      <h3 className="m-0 text-[13px] font-semibold">{provider.name} {name}</h3>
-      <p className="hint">
-        {provider.key.set ? `The saved ${name} ends in ${provider.key.last4}. It cannot be shown again.`
-          : active ? `Voice control is not set up: no ${name} is saved.` : `No ${name} is saved yet.`}
-      </p>
-      <p className="hint"><CredentialSource provider={provider} /></p>
-      <div className="actions">
-        <label className="field">
-          <span>{provider.key.set ? `Replace the ${name}` : capitalize(name)}</span>
-          {/* Enter saves the key, not the form around it. */}
-          <input type="password" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
-              event.preventDefault()
-              void save()
-            }} />
-        </label>
-        <button type="button" className="button button-primary" disabled={!value} onClick={() => void save()}>Save {name}</button>
-      </div>
-      {provider.key.set && (
-        <div className="actions">
-          <button type="button" className="button button-secondary" onClick={() => onTest(provider.id, model)}>Test {name}</button>
-          <button type="button" className="button button-danger" onClick={() => void run(() => api('DELETE', `/api/settings/keys/${provider.id}`), `The ${name} is removed.`)}>
-            Remove {name}
-          </button>
-        </div>
+    <div className="field" role="group" aria-label={`${provider.name} ${name}`}>
+      {entering ? (
+        <>
+          <label htmlFor={id}>{provider.key.set ? `New ${name}` : capitalize(name)}</label>
+          <div className="field-row">
+            {/* Enter saves the key, not the form around it. */}
+            <input id={id} type="password" autoComplete="off" autoFocus={replacing} value={value} aria-describedby={`${id}-hint`}
+              onChange={(event) => setValue(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                void save()
+              }} />
+            <button type="button" className="button button-secondary" disabled={!value} onClick={() => void save()}>Save {name.split(' ').at(-1)}</button>
+            {replacing && <button type="button" className="button button-quiet" onClick={leave}>Cancel</button>}
+          </div>
+          <small id={`${id}-hint`}>
+            {!provider.key.set && active && <>Voice control is not set up: no {name} is saved. </>}
+            <CredentialSource provider={provider} />
+          </small>
+        </>
+      ) : (
+        <>
+          <span>{capitalize(name)}</span>
+          <div className="field-row">
+            <p className="saved-key">Saved, ends in {provider.key.last4}</p>
+            <button type="button" className="button button-secondary" aria-label={`Test ${name}`} onClick={() => onTest(provider.id, model)}>Test</button>
+            <button type="button" className="button button-secondary" aria-label={`Replace ${name}`} onClick={() => setReplacing(true)}>Replace</button>
+            <IconButton label={`Remove ${name}`} icon={<TrashIcon />} className="quiet danger-text"
+              onClick={() => void run(() => api('DELETE', `/api/settings/keys/${provider.id}`), `The ${name} is removed.`)} />
+          </div>
+        </>
       )}
     </div>
   )
@@ -240,6 +263,25 @@ function SettingsForm({ title, draft, run, children }: { title: string; draft: V
   )
 }
 
+/** A page that is one form: its groups, then one Save button for all of them. */
+function PageForm({ draft, run, heading, children }: { draft: Values; run: Run; heading?: ReactNode; children: ReactNode }) {
+  return (
+    <form className="page-form" noValidate onSubmit={(event) => {
+      event.preventDefault()
+      void run(() => api('PUT', '/api/settings', draft), 'Saved. It applies to the next conversation.')
+    }}>
+      {heading}
+      <div className="stack">
+        {children}
+        <div className="save-row">
+          <button type="submit" className="button button-primary">Save</button>
+          {draft.changedBy && <LastChange settings={draft} />}
+        </div>
+      </div>
+    </form>
+  )
+}
+
 function useDraft(view: SettingsView) {
   const [draft, setDraft] = useState(view.settings)
   return [draft, (change: Partial<Values>) => setDraft({ ...draft, ...change })] as const
@@ -253,60 +295,46 @@ function VoiceModel({ view, run, fieldErrors, onTest }: FormProps & { onTest: (p
   const speaking = ofSpeech('provider')
   const assistants = ofSpeech('service')
   const named = (entries: Provider[]) => entries.map((entry) => [entry.id, entry.name])
-  const plain = (values: string[]) => values.map((value) => [value, value])
-  const modes = [
-    ...(speaking.length ? [['realtime', MODES.realtime]] : []),
-    ...(assistants.length ? [['composed', MODES.composed]] : []),
-  ]
-  const credential = (
-    <Credential key={provider.id} provider={provider} model={choiceOf(draft).model} run={run} onTest={onTest}
-      active={provider.id === choiceOf(view.settings).provider} />
-  )
+  const modes: Values['mode'][] = [...(speaking.length ? ['realtime' as const] : []), ...(assistants.length ? ['composed' as const] : [])]
+  const model = choiceOf(draft).model
+  const modeError = useId()
 
   return (
-    <SettingsForm title="Voice control" draft={draft} run={run}>
-      <label className="check-label check-row">
-        <input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
-        Voice control is on
-      </label>
-      <div className="form-grid">
-        <Select className="col-span-full" label="Mode" value={mode} options={modes} error={fieldErrors.mode}
-          onChange={(value) => set({ mode: value as Values['mode'] })}
-          hint={mode === 'composed' ? 'homeBuddy itself recognizes the speech and speaks the answers, on the homeBuddy computer: the audio does not leave the home network, and only text goes to Claude. It knows English, Russian, Ukrainian, German, and French. An automatic language means the language of the browser.' : undefined} />
-        {mode === 'realtime' ? (
-          <>
-            {speaking.length > 1 && (
-              <Select label="Provider" value={realtime.provider} options={named(speaking)} error={fieldErrors.provider}
-                onChange={(value) => {
-                  const next = speaking.find((entry) => entry.id === value)!
-                  set({ realtime: { provider: next.id, model: next.models[0]!, voice: next.voices[0]! } })
-                }} />
-            )}
-            <Select label="Model" value={realtime.model} options={plain(provider.models)} error={fieldErrors.model}
-              onChange={(model) => set({ realtime: { ...realtime, model } })} />
-            {credential}
-            <Select label="Voice" value={realtime.voice} options={plain(provider.voices)} error={fieldErrors.voice}
-              onChange={(voice) => set({ realtime: { ...realtime, voice } })} />
-          </>
-        ) : (
-          <>
-            {assistants.length > 1 && (
-              <Select label="Assistant" value={composed.assistant} options={named(assistants)} error={fieldErrors.assistant}
-                onChange={(value) => {
-                  const next = assistants.find((entry) => entry.id === value)!
-                  set({ composed: { assistant: next.id, model: next.models[0]! } })
-                }} />
-            )}
-            <Select label="Model" value={composed.model} options={plain(provider.models)} error={fieldErrors.model}
-              onChange={(model) => set({ composed: { ...composed, model } })} />
-            {credential}
-            <SpeechFields language={draft.language} voices={draft.pokkaVoices} temperature={draft.speechTemperature} speed={draft.speechSpeed} ready={view.speechReady}
-              errors={{ voice: fieldErrors.pokkaVoices, temperature: fieldErrors.speechTemperature, speed: fieldErrors.speechSpeed }}
-              onVoices={(pokkaVoices) => set({ pokkaVoices })} onTemperature={(speechTemperature) => set({ speechTemperature })} onSpeed={(speechSpeed) => set({ speechSpeed })} />
-          </>
+    <PageForm draft={draft} run={run} heading={
+      <div className="page-heading"><h1>{PAGES.model}</h1>
+        <label className="check-label check-row">
+          <input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
+          Voice control is on
+        </label></div>}>
+      <Group title="Connection">
+        <fieldset className="field segments" aria-describedby={fieldErrors.mode && modeError}>
+          <legend>Mode</legend>
+          <div>{modes.map((entry) => (
+            <label key={entry}><input type="radio" name="mode" value={entry} checked={mode === entry} onChange={() => set({ mode: entry })} />
+              <span>{MODES[entry]}</span></label>))}</div>
+          {mode === 'composed' && <small>Speech stays on the homeBuddy computer. Only text goes to Claude.</small>}
+          {fieldErrors.mode && <span id={modeError} className="field-error">{fieldErrors.mode}</span>}
+        </fieldset>
+        {mode === 'realtime' && speaking.length > 1 && (
+          <Select label="Provider" value={realtime.provider} options={named(speaking)} error={fieldErrors.provider}
+            onChange={(value) => {
+              const next = speaking.find((entry) => entry.id === value)!
+              set({ realtime: { provider: next.id, model: next.models[0]!, voice: next.voices[0]! } })
+            }} />
         )}
-      </div>
-    </SettingsForm>
+        {mode === 'composed' && assistants.length > 1 && (
+          <Select label="Assistant" value={composed.assistant} options={named(assistants)} error={fieldErrors.assistant}
+            onChange={(value) => {
+              const next = assistants.find((entry) => entry.id === value)!
+              set({ composed: { assistant: next.id, model: next.models[0]! } })
+            }} />
+        )}
+        <Select label="Model" value={model} options={provider.models.map((value) => [value, value])} error={fieldErrors.model}
+          onChange={(value) => set(mode === 'realtime' ? { realtime: { ...realtime, model: value } } : { composed: { ...composed, model: value } })} />
+        <Credential key={provider.id} provider={provider} model={model} run={run} onTest={onTest}
+          active={provider.id === choiceOf(view.settings).provider} />
+      </Group>
+    </PageForm>
   )
 }
 
@@ -326,20 +354,29 @@ function NumberField({ label, name, draft, set, error }: {
 
 function Conversation({ view, run, fieldErrors }: FormProps) {
   const [draft, set] = useDraft(view)
+  const { realtime } = draft
+  const composed = draft.mode === 'composed'
   return (
-    <SettingsForm title="Conversations" draft={draft} run={run}>
-      <div className="form-grid">
-        <Select className="col-span-full" label="Language" value={draft.language} options={LANGUAGES} error={fieldErrors.language}
-          onChange={(language) => set({ language })}
-          hint={draft.mode === 'composed'
-            ? 'With “Automatic”, only the language of the browser is recognized and spoken. Choose a language if people speak another one.'
-            : 'The language of the answers.'} />
-        <NumberField label="End after silence (seconds)" name="silenceTimeoutSeconds" draft={draft} set={set}
-          error={fieldErrors.silenceTimeoutSeconds} />
-        <NumberField label="Longest conversation (seconds)" name="maxDurationSeconds" draft={draft} set={set}
-          error={fieldErrors.maxDurationSeconds} />
-      </div>
-    </SettingsForm>
+    <PageForm draft={draft} run={run}>
+      <Group title="Voice">
+        <Select label="Language" value={draft.language} options={LANGUAGES} error={fieldErrors.language} onChange={(language) => set({ language })}
+          hint={composed && draft.language === 'auto' ? `Follows the browser: here ${languageName(primaryLanguage(navigator.language))}.` : undefined} />
+        {composed ? (
+          <SpeechFields language={draft.language} voices={draft.pokkaVoices} temperature={draft.speechTemperature} speed={draft.speechSpeed} ready={view.speechReady}
+            errors={{ voice: fieldErrors.pokkaVoices, temperature: fieldErrors.speechTemperature, speed: fieldErrors.speechSpeed }}
+            onVoices={(pokkaVoices) => set({ pokkaVoices })} onTemperature={(speechTemperature) => set({ speechTemperature })} onSpeed={(speechSpeed) => set({ speechSpeed })} />
+        ) : (
+          <Select label="Voice" value={realtime.voice} options={providerOf(view, draft).voices.map((value) => [value, capitalize(value)])} error={fieldErrors.voice}
+            onChange={(voice) => set({ realtime: { ...realtime, voice } })} />
+        )}
+      </Group>
+      <Group title="End of conversation">
+        <div className="form-grid">
+          <NumberField label="After silence (seconds)" name="silenceTimeoutSeconds" draft={draft} set={set} error={fieldErrors.silenceTimeoutSeconds} />
+          <NumberField label="At the latest (seconds)" name="maxDurationSeconds" draft={draft} set={set} error={fieldErrors.maxDurationSeconds} />
+        </div>
+      </Group>
+    </PageForm>
   )
 }
 

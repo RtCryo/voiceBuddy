@@ -14,7 +14,13 @@ describe('placement of the button', () => {
   })
 
   it('narrows the status line by the distance from the right', () => {
-    expect(styles).toMatch(/\.status \{ max-width: min\([^;]*var\(--homebuddy-voice-right, 16px\) - env\(safe-area-inset-right\)\)/)
+    expect(styles).toMatch(/\.status \{ max-width: var\(--homebuddy-voice-status-width, min\([^;]*var\(--homebuddy-voice-right, 16px\) - env\(safe-area-inset-right\)\)\)/)
+  })
+
+  it('moves only for users who have not asked for less motion', () => {
+    const [before, motion] = styles.split('@media (prefers-reduced-motion: no-preference)')
+    expect(before).not.toContain('animation')
+    expect(motion).toContain('animation: wave')
   })
 })
 

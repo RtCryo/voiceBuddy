@@ -64,5 +64,7 @@ export interface ProviderConnection {
    * it, the reports come at once.
    */
   examined?(): Promise<void>
+  /** Measures the sound of the assistant that is played, once there is any. */
+  sound?(): AnalyserNode | undefined
   close(): void
 }

@@ -73,6 +73,7 @@ document.querySelector('homebuddy-voice').register({
   pageActions: [{ name: 'show_calendar', description: 'Show a date', parameters: {}, run: (args) => {} }],
   onChanged: () => reload(),               // data changed
   onUnauthorized: () => signIn(),
+  onConversation: (active) => {},          // optional: a conversation has begun or ended
 })
 ```
 
@@ -84,19 +85,35 @@ the microphone and the connection to the provider as `homebuddy-voice` states.
 
 The button floats in the lower right corner, and the element reserves room at the end of the page so
 that the button hides no content. A product may change this with CSS custom properties on the element
-or any of its ancestors. All three are optional.
+or any of its ancestors. All of them are optional.
 
 | Property | Default | Sets |
 |---|---|---|
 | `--homebuddy-voice-right` | `16px` | Distance of the button from the right |
 | `--homebuddy-voice-bottom` | `16px` | Distance of the button from the bottom |
 | `--homebuddy-voice-space` | `88px` | Height the element reserves at the end of the page |
+| `--homebuddy-voice-size` | `56px` | Width and height of the button |
+| `--homebuddy-voice-shift` | `0` | Moves the button to the right by a length or a share of its own width |
+| `--homebuddy-voice-direction` | `row` | `column` puts the status line above the button |
+| `--homebuddy-voice-status-width` | what fits beside the button | Greatest width of the status line |
+| `--homebuddy-voice-background` | primary color, darker during a conversation | Fill of the button |
+| `--homebuddy-voice-color` | white | The microphone |
+| `--homebuddy-voice-ring` | primary color | Waves while listening and bars while speaking |
 
 ```css
 .app-shell { --homebuddy-voice-right: 56px; --homebuddy-voice-bottom: 38px; --homebuddy-voice-space: 0px; }
 ```
 
-Write the distances with a unit (`0px`, not `0`), because they are used inside `calc()`. The safe-area
+A larger button in the middle of a bar at the lower end:
+
+```css
+.app-shell {
+  --homebuddy-voice-size: 76px; --homebuddy-voice-right: 50%; --homebuddy-voice-shift: 50%; --homebuddy-voice-bottom: 18px;
+  --homebuddy-voice-direction: column; --homebuddy-voice-status-width: min(320px, 100vw - 32px); --homebuddy-voice-space: 0px;
+}
+```
+
+Waves and bars reach up to 20 px beyond the button. Write the distances with a unit (`0px`, not `0`), because they are used inside `calc()`. The safe-area
 insets are always added to them. A product that reserves less room must itself make sure that every
 control can be moved out from under the button, for example with padding at the end of its scrolling
 areas. Releases before these properties existed ignore them and keep the defaults.

@@ -2,6 +2,13 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { knowsLanguage, MAX_SPEED, MAX_TEMPERATURE, MIN_SPEED, SPEAKING_RATE, SPEECH_VOICES } from '../../shared/speech.ts'
 import { conversationLanguage, languageName, primaryLanguage } from '../../shared/voices.ts'
 import { requestSound } from './api.ts'
+import { PlayIcon, StopIcon } from './Icons.tsx'
+
+/** What the names of the voices do not say. */
+const VOICE_NAMES: Record<string, string> = {
+  'en-us-f': 'Female', 'en-us-m': 'Male', 'ru-f': 'Female', ru: 'Male', uk: 'Female', de: 'Male', fr: 'Female',
+}
+const voiceName = (voice: string) => VOICE_NAMES[voice] ?? voice
 
 type Props = {
   /** `auto` or a language code, as selected in the form. */
@@ -25,53 +32,46 @@ export function SpeechFields({ language: setting, voices, temperature, speed, re
   const voice = known ? voices[language]! : ''
   const offered = known ? SPEECH_VOICES[language]! : []
 
+  const listen = known && ready && <Listen key={`${voice} ${temperature} ${speed}`} sample={{ language, voice, temperature, speed }} />
+
   return (
     <>
-      <div className="field col-span-full">
-        {offered.length > 1 ? (
-          <>
-            <label htmlFor={id}>Voice</label>
-            <select id={id} value={voice} aria-invalid={errors.voice !== undefined} aria-describedby={errors.voice ? `${id}-voice ${id}-voice-error` : `${id}-voice`}
+      <div className="field">
+        {offered.length > 1 ? <label htmlFor={id}>Voice</label> : <span>Voice</span>}
+        {/* A changed value replaces the Listen button, which stops the sample. */}
+        <div className="field-row">
+          {offered.length > 1 ? (
+            <select id={id} value={voice} aria-invalid={errors.voice !== undefined} aria-describedby={errors.voice && `${id}-voice-error`}
               onChange={(event) => onVoices({ ...voices, [language]: event.target.value })}>
-              {offered.map((entry) => <option key={entry} value={entry}>{entry}</option>)}
+              {offered.map((entry) => <option key={entry} value={entry}>{voiceName(entry)}</option>)}
             </select>
-          </>
-        ) : (
-          <>
-            <span>Voice</span>
-            <p className="m-0">{known ? voice : 'None'}</p>
-          </>
-        )}
-        <small id={`${id}-voice`}>
-          {!known ? `homeBuddy cannot recognize and speak ${languageName(language)}. Choose another language on the page Conversation.`
-            : offered.length > 1 ? `For answers in ${languageName(language)}.` : `The only voice for ${languageName(language)}.`}
-        </small>
+          ) : <p>{known ? voiceName(voice) : 'None'}</p>}
+          {listen}
+        </div>
+        {!known ? <small>homeBuddy cannot recognize and speak {languageName(language)}. Choose another language.</small>
+          : offered.length === 1 && <small>The only {languageName(language)} voice.</small>}
+        {known && !ready && <small>Speech is not available at the moment, because the homeBuddy computer does not answer. The settings can be saved anyway.</small>}
         {errors.voice && <span id={`${id}-voice-error`} className="field-error">{errors.voice}</span>}
       </div>
-      <div className="field">
-        <label htmlFor={`${id}-temperature`}>Temperature: {temperature.toFixed(1)}</label>
-        <input id={`${id}-temperature`} type="range" min="0" max={MAX_TEMPERATURE} step="0.1" value={temperature}
-          aria-invalid={errors.temperature !== undefined} aria-describedby={errors.temperature ? `${id}-hint ${id}-error` : `${id}-hint`}
-          onChange={(event) => onTemperature(Number(event.target.value))} />
-        <small id={`${id}-hint`}>A low value sounds even, a high one livelier but with more slips. It applies to all voices.</small>
-        {errors.temperature && <span id={`${id}-error`} className="field-error">{errors.temperature}</span>}
-      </div>
-      <div className="field">
-        <label htmlFor={`${id}-speed`}>Speed: {speed.toFixed(1)}</label>
-        <input id={`${id}-speed`} type="range" min={MIN_SPEED} max={MAX_SPEED} step="0.1" value={speed}
-          aria-invalid={errors.speed !== undefined} aria-describedby={errors.speed ? `${id}-pace ${id}-speed-error` : `${id}-pace`}
-          onChange={(event) => onSpeed(Number(event.target.value))} />
-        <small id={`${id}-pace`}>1.0 is the voice’s own speed. The pitch stays the same. It applies to all voices.</small>
-        {errors.speed && <span id={`${id}-speed-error`} className="field-error">{errors.speed}</span>}
-      </div>
-      {known && (
-        <div className="col-span-full">
-          {/* A changed value replaces the button, which stops the sample. */}
-          {ready ? <Listen key={`${voice} ${temperature} ${speed}`} sample={{ language, voice, temperature, speed }} />
-            : <p className="hint">Speech is not available at the moment, because the homeBuddy computer does not answer. The settings can be saved anyway.</p>}
-        </div>
-      )}
+      <Slider label="Temperature" value={temperature} min={0} max={MAX_TEMPERATURE} ends={['Even', 'Lively, more slips']} error={errors.temperature} onChange={onTemperature} />
+      <Slider label="Speed" value={speed} min={MIN_SPEED} max={MAX_SPEED} ends={['Slower', 'Faster']} error={errors.speed} onChange={onSpeed} />
     </>
+  )
+}
+
+function Slider({ label, value, min, max, ends, error, onChange }: {
+  label: string; value: number; min: number; max: number; ends: [string, string]; error?: string; onChange: (value: number) => void
+}) {
+  const id = useId()
+  return (
+    <div className="field slider">
+      <div><label htmlFor={id}>{label}</label><output htmlFor={id}>{value.toFixed(1)}</output></div>
+      <input id={id} type="range" min={min} max={max} step="0.1" value={value}
+        aria-invalid={error !== undefined} aria-describedby={error ? `${id}-ends ${id}-error` : `${id}-ends`}
+        onChange={(event) => onChange(Number(event.target.value))} />
+      <small id={`${id}-ends`}><span>{ends[0]}</span>{' '}<span>{ends[1]}</span></small>
+      {error && <span id={`${id}-error`} className="field-error">{error}</span>}
+    </div>
   )
 }
 
@@ -130,13 +130,13 @@ function Listen({ sample }: { sample: { language: string; voice: string; tempera
   }
 
   return (
-    <div className="actions">
+    <>
       <button type="button" className="button button-secondary" onClick={() => {
         if (!playing) return void listen()
         stop()
         setPlaying(false)
-      }}>{playing ? 'Stop' : 'Listen'}</button>
+      }}>{playing ? <StopIcon size={16} /> : <PlayIcon size={16} />}{playing ? 'Stop' : 'Listen'}</button>
       {failure && <span role="alert" className="field-error">{failure}</span>}
-    </div>
+    </>
   )
 }

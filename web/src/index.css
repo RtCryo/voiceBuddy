@@ -140,6 +140,19 @@ html { scrollbar-gutter:stable; } * { box-sizing:border-box; } body { min-width:
 .form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; } .form-grid.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
 /* In a form the label is as high as a target for a finger, with the box still beside its first line. */
 .check-row { padding:12px 0; }
+/* One form fills the page: a group names itself at the left, and its fields share one width. */
+.page-form,.page-form .stack { max-width:760px; } .page-heading .check-row { padding:12px 0; }
+.group { display:grid; grid-template-columns:200px minmax(0,1fr); gap:32px; padding:28px; } .group h2 { margin:0; color:var(--color-text-strong); font-size:var(--font-size-section-title); line-height:1.4; }
+.group-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; } .group small { line-height:1.5; }
+.field-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; } .field-row>:is(input,select,p) { width:auto; flex:1 1 150px; margin:0; } .field-row>.field-error { flex-basis:100%; }
+.field-row>p { color:var(--color-text-strong); font-size:14px; } .saved-key::before { width:8px; height:8px; margin-right:10px; border-radius:50%; background:var(--color-success); content:''; }
+.button-quiet { background:transparent; color:var(--color-text-strong); } .button-quiet:hover { background:var(--color-primary-soft-surface); }
+.segments { margin:0; border:0; padding:0; } .segments legend { margin-bottom:8px; padding:0; } .segments>div { display:inline-flex; justify-self:start; border:1px solid var(--color-control-border); border-radius:var(--radius-control); }
+.segments label { position:relative; } .segments label span { display:grid; min-width:120px; min-height:44px; place-items:center; border-radius:8px; color:var(--color-text-strong); font-size:14px; cursor:pointer; }
+.field.segments input { position:absolute; inset:0; width:100%; height:100%; min-height:0; margin:0; opacity:0; cursor:pointer; }
+.segments input:checked+span { background:var(--color-primary-soft-surface); color:var(--color-primary-dark); box-shadow:inset 0 0 0 1px var(--color-primary); } .segments input:focus-visible+span { outline:var(--focus-outline); outline-offset:2px; }
+.slider>div,.slider small { display:flex; justify-content:space-between; } .slider output { color:var(--color-text-strong); font-variant-numeric:tabular-nums; } .field.slider input { height:32px; min-height:32px; } .slider { gap:4px; }
+.save-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; margin-top:8px; } .save-row .button { min-width:112px; }
 /* A value without a choice is as high as the fields beside it. */
 .field p { display:flex; align-items:center; min-height:var(--control-height); }
 .field input[type="range"] { height:var(--control-height); padding:0; border-color:transparent; background:transparent; accent-color:var(--color-primary); cursor:pointer; }
@@ -186,6 +199,7 @@ th.number,td.number { text-align:right; }
   .nav-state { top:7px; right:7px; }
   .workspace { margin-left:0; } .main-content { padding:14px 14px 88px; }
   .page-message { left:0; padding:0 14px; }
+  .group { grid-template-columns:minmax(0,1fr); gap:20px; padding:20px 16px; }
   .form-grid,.form-grid.three,.metrics { grid-template-columns:minmax(0,1fr); } th,td { padding:8px 3px; } th:first-child,td:first-child { padding-left:10px; } th:last-child,td:last-child { padding-right:10px; } th { letter-spacing:0; }
 }
 @media (prefers-reduced-motion:no-preference) { .nav-link,.button,.icon-button { transition:background var(--motion-fast) ease,outline-color var(--motion-fast) ease; } }

@@ -71,6 +71,26 @@ describe('<homebuddy-voice>', () => {
     expect(await violations(view.element)).toEqual([])
   })
 
+  it('tells the product once when a conversation begins and ends', async () => {
+    const onConversation = vi.fn()
+    const world = fakes()
+    const element = document.createElement('homebuddy-voice') as HomebuddyVoice
+    element.overrides = world.deps
+    document.body.append(element)
+    element.register({ contract: 1, product: 'calendarbuddy', getToken: () => 'token', onConversation })
+    await flush()
+    const press = async () => { element.shadowRoot!.querySelector<HTMLButtonElement>('.talk')!.click(); await flush() }
+    expect(onConversation).not.toHaveBeenCalled()
+    await press()
+    expect(onConversation.mock.calls).toEqual([[true]])
+    await press()
+    expect(onConversation.mock.calls).toEqual([[true], [false]])
+    await press()
+    element.remove()
+    await flush()
+    expect(onConversation).toHaveBeenLastCalledWith(false)
+  })
+
   it('shows the notice before the first use', async () => {
     const world = fakes()
     world.withoutConsent()

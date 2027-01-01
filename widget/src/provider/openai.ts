@@ -44,6 +44,8 @@ export function openAiConnection(
   let peer: Peer | undefined
   let channel: RTCDataChannel | undefined
   let audio: HTMLAudioElement | undefined
+  let listener: AudioContext | undefined
+  let analyser: AnalyserNode | undefined
   let responding = false
   let replyWanted = false
   let closed = false
@@ -68,6 +70,19 @@ export function openAiConnection(
     report()
   }
   const lost = () => { if (!closed) events.error('connection-lost') }
+
+  /** Only measures: the audio element plays the sound. Without it the conversation works all the same. */
+  const measure = (stream: MediaStream) => {
+    try {
+      listener ??= new AudioContext()
+      void listener.resume().catch(() => {})
+      analyser = listener.createAnalyser()
+      analyser.fftSize = 256
+      listener.createMediaStreamSource(stream).connect(analyser)
+    } catch {
+      analyser = undefined
+    }
+  }
 
   const receive = (event: ServerEvent) => {
     switch (event.type) {
@@ -107,7 +122,11 @@ export function openAiConnection(
       peer = createPeer()
       audio = new Audio()
       audio.autoplay = true
-      peer.ontrack = (event: RTCTrackEvent) => { audio!.srcObject = event.streams[0]! }
+      peer.ontrack = (event: RTCTrackEvent) => {
+        if (closed) return
+        audio!.srcObject = event.streams[0]!
+        measure(event.streams[0]!)
+      }
       peer.onconnectionstatechange = () => { if (peer?.connectionState === 'failed') lost() }
       for (const track of media.getAudioTracks()) peer.addTrack(track, media)
       channel = peer.createDataChannel('oai-events')
@@ -129,6 +148,7 @@ export function openAiConnection(
       send({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text }] } })
     },
     requestReply,
+    sound: () => analyser,
     async examined() {
       for (;;) {
         await new Promise((resolve) => { setTimeout(resolve, REPORT_MS) })
@@ -139,6 +159,7 @@ export function openAiConnection(
     close() {
       closed = true
       if (audio) audio.srcObject = null
+      void listener?.close().catch(() => {})
       channel?.close()
       peer?.close()
     },

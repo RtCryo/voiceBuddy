@@ -38,6 +38,8 @@ export type Registration = {
   pageActions?: (PageAction & { run: (args: Record<string, unknown>) => unknown })[]
   onChanged?: (products: string[]) => void
   onUnauthorized?: () => void
+  /** Says when a conversation begins, its notice included, and when it is over. */
+  onConversation?: (active: boolean) => void
 }
 
 export type Dependencies = {
@@ -177,6 +179,11 @@ export class ConversationController {
   #closeAudio() {
     void this.#audio?.close().catch(() => {})
     this.#audio = undefined
+  }
+
+  /** What the assistant's voice sounds like now, for the picture around the button. */
+  get sound() {
+    return this.#connection?.sound?.()
   }
 
   get active() {
