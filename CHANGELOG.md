@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.0](https://github.com/RtCryo/voiceBuddy/compare/v3.2.0...v3.3.0) (2027-01-01)
+
+
+### Features
+
+* let the button show who is speaking and tidy the voice settings ([#30](https://github.com/RtCryo/voiceBuddy/issues/30)) ([8773153](https://github.com/RtCryo/voiceBuddy/commit/87731537f97bbe55c26642cb61265679909ae1af))
+
 ## [3.2.0](https://github.com/RtCryo/voiceBuddy/compare/v3.1.1...v3.2.0) (2026-12-31)
 
 
