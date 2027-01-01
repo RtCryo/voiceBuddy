@@ -27,4 +27,4 @@ None.
 
 - Widget and settings page only. The API, the stored settings, and the embedding contract version stay the same; the new properties are optional.
 - calendarBuddy's `show-month-and-messages` needs the new properties, so this change is released first.
-- Part of the root change [`improve-calendar-on-tablet`](https://github.com/RtCryo/homeBuddy/blob/main/openspec/changes/improve-calendar-on-tablet/proposal.md), which extends the shared contract `homebuddy-voice`.
+- Part of the root change `improve-calendar-on-tablet`, which extends the shared contract `homebuddy-voice`.
