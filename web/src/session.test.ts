@@ -409,15 +409,15 @@ describe('the callback', () => {
       return grant('fresh')
     }
 
-    await expect(arrive('#code=c1&state=s1')).resolves.toEqual({ ok: true, returnPath: '#/costs' })
+    await expect(arrive('#code=code-one&state=s1')).resolves.toEqual({ ok: true, returnPath: '#/costs' })
 
-    expect(addressAtExchange).not.toContain('c1')
+    expect(addressAtExchange).not.toContain('code-one')
     expect(window.location.hash).toBe('')
     expect(sessionStorage.getItem(session.SIGN_IN_KEY)).toBeNull()
-    expect(JSON.stringify({ ...sessionStorage })).not.toMatch(/c1|v1|fresh/)
+    expect(JSON.stringify({ ...sessionStorage })).not.toMatch(/code-one|v1|fresh/)
     expect(auth.calls[0]!.body).toEqual({
       clientId: 'voicebuddy',
-      code: 'c1',
+      code: 'code-one',
       codeVerifier: 'v1',
       redirectUri: 'https://voice.localhost/auth/callback',
     })
@@ -425,7 +425,7 @@ describe('the callback', () => {
   })
 
   it('exchanges a code once even when asked twice', async () => {
-    const first = arrive('#code=c1&state=s1')
+    const first = arrive('#code=code-one&state=s1')
     const second = session.completeSignIn()
 
     await expect(second).resolves.toEqual(await first)
@@ -433,7 +433,7 @@ describe('the callback', () => {
   })
 
   it('exchanges nothing when the back button leads here again, and opens the same page', async () => {
-    await arrive('#code=c1&state=s1')
+    await arrive('#code=code-one&state=s1')
     session.resetSession()
 
     await expect(arrive('#code=c2&state=s1', null)).resolves.toEqual({ ok: true, returnPath: '#/costs' })
@@ -445,10 +445,10 @@ describe('the callback', () => {
   })
 
   it.each([
-    ['a missing state', '#code=c1', undefined],
-    ['a wrong state', '#code=c1&state=other', undefined],
+    ['a missing state', '#code=code-one', undefined],
+    ['a wrong state', '#code=code-one&state=other', undefined],
     ['a missing code', '#state=s1', undefined],
-    ['nothing stored', '#code=c1&state=s1', null],
+    ['nothing stored', '#code=code-one&state=s1', null],
   ])('exchanges nothing with %s', async (_name, fragment, flow) => {
     await expect(arrive(fragment, flow)).resolves.toMatchObject({ ok: false })
 
@@ -464,7 +464,7 @@ describe('the callback', () => {
   ])('fails after %s and repeats nothing', async (_name, answer) => {
     auth.routes['POST /api/auth/token'] = () => answer
 
-    await expect(arrive('#code=c1&state=s1')).resolves.toEqual({ ok: false, returnPath: '#/costs' })
+    await expect(arrive('#code=code-one&state=s1')).resolves.toEqual({ ok: false, returnPath: '#/costs' })
     await tick(120_000)
 
     expect(authCalls()).toHaveLength(1)
@@ -472,7 +472,7 @@ describe('the callback', () => {
   })
 
   it('does not follow a stored destination outside the workspace', async () => {
-    await expect(arrive('#code=c1&state=s1', { state: 's1', verifier: 'v1', returnPath: 'https://example.com' }))
+    await expect(arrive('#code=code-one&state=s1', { state: 's1', verifier: 'v1', returnPath: 'https://example.com' }))
       .resolves.toEqual({ ok: true, returnPath: '#/' })
   })
 })
@@ -493,12 +493,12 @@ describe('tokens in browser storage', () => {
 
     const flow = stored()
     session.resetSession()
-    window.history.replaceState(null, '', `/auth/callback#code=c1&state=${flow.state}`)
+    window.history.replaceState(null, '', `/auth/callback#code=code-one&state=${flow.state}`)
     sessionStorage.setItem('voicebuddy.token', 'old-token')
     await session.completeSignIn()
 
     expect(everything()).not.toContain('token')
-    expect(everything()).not.toContain('c1')
+    expect(everything()).not.toContain('code-one')
     await expect(session.tokenFor()).resolves.toBe('token-1')
   })
 })

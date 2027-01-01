@@ -63,6 +63,7 @@ export function fakeAudio() {
     get currentTime() { return performance.now() / 1000 },
     outputLatency: 0,
     destination: {},
+    createAnalyser: () => ({ fftSize: 0, frequencyBinCount: 0, connect() {}, getByteFrequencyData() {} }),
     createBuffer: (_channels: number, length: number, rate: number) => {
       const samples = new Float32Array(length)
       return { duration: length / rate, getChannelData: () => samples }

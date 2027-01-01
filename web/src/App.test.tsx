@@ -74,7 +74,7 @@ const violations = async () => (await axe.run(document.body, { rules: { 'color-c
 
 async function signedIn() {
   render(<App />)
-  await screen.findByText('OpenAI API key')
+  await screen.findByLabelText('OpenAI API key')
 }
 
 /** Follows a link of the sidebar and waits for its page. */
@@ -86,7 +86,7 @@ async function open(page: 'Voice model' | 'Conversation' | 'Products' | 'Costs')
 describe('settings web service', () => {
   it('shows status, products, costs, and who changed the settings, without accessibility violations', async () => {
     await signedIn()
-    expect(screen.getByText('Voice control is not set up: no API key is saved.')).toBeTruthy()
+    expect(screen.getByText(/Voice control is not set up: no API key is saved\./)).toBeTruthy()
     expect(screen.getByRole('link', { name: /^Voice model\s*\(not ready\)/ })).toBeTruthy()
     expect(screen.getByText(/Last changed by ada@example.test/)).toBeTruthy()
     expect(await violations()).toEqual([])
@@ -115,14 +115,14 @@ describe('settings web service', () => {
     routes['PUT /api/settings/keys/claude'] = () => [200, saved]
     routes['POST /api/settings/test'] = () => [200, { ok: true, message: 'Claude accepts the subscription token.' }]
     await signedIn()
-    change('Mode', 'composed')
+    mode('Claude')
     const field = screen.getByLabelText('Subscription token')
     fireEvent.change(field, { target: { value: 'token-wxyz' } })
     // Enter saves the token and not the form around it.
     fireEvent.keyDown(field, { key: 'Enter' })
-    await screen.findByText(/The saved subscription token ends in wxyz/)
+    await screen.findByText('Saved, ends in wxyz')
     expect(requests.some((request) => request.key === 'PUT /api/settings')).toBe(false)
-    expect(valueOf('Mode')).toBe('composed')
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Claude' }).checked).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Test subscription token' }))
     await screen.findByText('Claude accepts the subscription token.')
     expect(requests.at(-1)!.body).toEqual({ provider: 'claude', model: 'claude-haiku-5-5' })
@@ -133,22 +133,28 @@ describe('settings web service', () => {
     await signedIn()
     const field = screen.getByLabelText<HTMLInputElement>('API key')
     fireEvent.change(field, { target: { value: 'sk-test-wxyz' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save API key' }))
-    await screen.findByText(/The saved API key ends in wxyz/)
-    expect(screen.getByLabelText<HTMLInputElement>('Replace the API key').value).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }))
+    await screen.findByText('Saved, ends in wxyz')
+    expect(screen.queryByLabelText('New API key')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Replace API key' }))
+    expect(screen.getByLabelText<HTMLInputElement>('New API key').value).toBe('')
+    expect(document.activeElement).toBe(screen.getByLabelText('New API key'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText('Saved, ends in wxyz')).toBeTruthy()
     expect(document.body.textContent).not.toContain('sk-test')
   })
 
+  const mode = (name: 'OpenAI' | 'Claude') => fireEvent.click(screen.getByRole('radio', { name }))
   const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
   const valueOf = (label: string) => screen.getByLabelText<HTMLSelectElement>(label).value
 
   it('explains what Claude needs before the settings are saved', async () => {
     routes['PUT /api/settings'] = (body) => [200, { ...view, settings: { ...body as SettingsView['settings'], version: 4 } }]
     await signedIn()
-    expect(within(screen.getByLabelText('Mode')).getAllByRole('option').map((option) => option.textContent)).toEqual(['OpenAI', 'Claude'])
-    expect(screen.queryByText(/the audio does not leave the home network/)).toBeNull()
-    fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'composed' } })
-    expect(screen.getByText(/the audio does not leave the home network/)).toBeTruthy()
+    expect(within(screen.getByRole('group', { name: 'Mode' })).getAllByRole('radio').map((option) => option.getAttribute('value'))).toEqual(['realtime', 'composed'])
+    expect(screen.queryByText(/Only text goes to Claude/)).toBeNull()
+    mode('Claude')
+    expect(screen.getByText(/Only text goes to Claude/)).toBeTruthy()
     expect(screen.getByText(/Run "claude setup-token"/)).toBeTruthy()
     expect(await violations()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -157,18 +163,14 @@ describe('settings web service', () => {
     expect(screen.getByLabelText('Subscription token')).toBeTruthy()
   })
 
-  it('keeps the choices of each mode while switching, before saving', async () => {
+  it('shows the key and the model of the selected mode, and saves nothing by switching', async () => {
     await signedIn()
-    change('Mode', 'composed')
-    change('Voice', 'en-us-m')
-    change('Mode', 'realtime')
+    mode('Claude')
+    expect(valueOf('Model')).toBe('claude-haiku-5-5')
+    expect(screen.getByLabelText('Claude (Anthropic) subscription token')).toBeTruthy()
+    expect(screen.queryByLabelText('OpenAI API key')).toBeNull()
+    mode('OpenAI')
     expect(valueOf('Model')).toBe('gpt-realtime-2.1-mini')
-    expect(valueOf('Voice')).toBe('marin')
-    change('Mode', 'composed')
-    expect(valueOf('Voice')).toBe('en-us-m')
-    // The token belongs to the selected mode.
-    expect(screen.getByText('Claude (Anthropic) subscription token')).toBeTruthy()
-    expect(screen.queryByText('OpenAI API key')).toBeNull()
     expect(requests.some((request) => request.key.startsWith('PUT'))).toBe(false)
   })
 
@@ -176,9 +178,12 @@ describe('settings web service', () => {
     routes['GET /api/settings'] = () => [200, { ...view, settings: { ...view.settings, mode: 'composed' } }]
     routes['PUT /api/settings'] = () => [400, { message: 'Invalid', fieldErrors: { language: 'homeBuddy does not know this language' } }]
     render(<App />)
-    await screen.findByLabelText('Voice')
+    await screen.findByLabelText('Model')
     await open('Conversation')
-    expect(screen.getByText(/only the language of the browser is recognized and spoken/)).toBeTruthy()
+    // jsdom's browser language is en-US.
+    expect(screen.getByText('Follows the browser: here English.')).toBeTruthy()
+    change('Language', 'ru')
+    expect(screen.queryByText(/Follows the browser/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByText('homeBuddy does not know this language')
     expect(screen.getByLabelText('Language').getAttribute('aria-invalid')).toBe('true')
@@ -203,7 +208,7 @@ describe('settings web service', () => {
     expect(requests).toHaveLength(1)
     expect(await violations()).toEqual([])
     await act(async () => answer(grant('signed-token')))
-    await screen.findByText('OpenAI API key')
+    await screen.findByLabelText('OpenAI API key')
     expect(backend.of('GET /api/settings')[0]!.token).toBe('signed-token')
   })
 })
@@ -216,8 +221,9 @@ describe('speech of Claude', () => {
     const settings = { ...view.settings, mode: 'composed' as const, language: 'ru', ...change }
     routes['GET /api/settings'] = () => [200, { ...view, speechReady, settings }]
     routes['PUT /api/settings'] = (body) => [200, { ...view, speechReady, settings: { ...body as SettingsView['settings'], version: 4 } }]
+    window.history.replaceState(null, '', '/#/conversation')
     render(<App />)
-    await screen.findByLabelText(/^Temperature/)
+    await screen.findByLabelText('Temperature')
   }
   async function saved() {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -245,22 +251,23 @@ describe('speech of Claude', () => {
   it('starts with the defaults, and saves a voice next to those of other languages', async () => {
     await claude()
     expect(voice().value).toBe('ru-f')
-    expect(within(voice()).getAllByRole('option').map((option) => option.textContent)).toEqual(['ru-f', 'ru'])
-    expect(screen.getByLabelText<HTMLInputElement>('Temperature: 0.3').value).toBe('0.3')
+    expect(within(voice()).getAllByRole('option').map((option) => option.textContent)).toEqual(['Female', 'Male'])
+    expect(screen.getByLabelText<HTMLInputElement>('Temperature').value).toBe('0.3')
     expect(await violations()).toEqual([])
     choose('Voice', 'ru')
     choose(/^Temperature/, '1.2')
-    const speed = screen.getByLabelText<HTMLInputElement>('Speed: 1.0')
+    const speed = screen.getByLabelText<HTMLInputElement>('Speed')
     expect([speed.type, speed.value, speed.min, speed.max, speed.step]).toEqual(['range', '1', '0.7', '1.5', '0.1'])
     choose(/^Speed/, '1.3')
-    expect(screen.getByLabelText('Speed: 1.3')).toBe(speed)
+    expect(screen.getByText('1.3')).toBeTruthy()
     expect(await saved()).toMatchObject({ pokkaVoices: { ...view.settings.pokkaVoices, ru: 'ru' }, speechTemperature: 1.2, speechSpeed: 1.3 })
   })
 
   it('names the only voice of a language without a list', async () => {
     await claude({ language: 'de' })
     expect(screen.queryByLabelText('Voice')).toBeNull()
-    expect(screen.getByText('de')).toBeTruthy()
+    expect(screen.getByText('Male')).toBeTruthy()
+    expect(screen.getByText('The only German voice.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy()
     expect(await violations()).toEqual([])
   })
@@ -332,7 +339,8 @@ describe('speech of Claude', () => {
 
   it('has no temperature, speed, or sample while OpenAI is selected', async () => {
     await signedIn()
-    expect(within(voice()).getAllByRole('option').map((option) => option.textContent)).toEqual(['marin'])
+    await open('Conversation')
+    expect(within(voice()).getAllByRole('option').map((option) => option.textContent)).toEqual(['Marin'])
     expect(screen.queryByLabelText(/^Temperature/)).toBeNull()
     expect(screen.queryByLabelText(/^Speed/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull()
@@ -346,7 +354,7 @@ describe('shell', () => {
 
   it('has the sidebar with four sections, the email, and sign-out, and no top bar, breadcrumb, or footer', async () => {
     render(<App />)
-    await screen.findByText('OpenAI API key')
+    await screen.findByLabelText('OpenAI API key')
     expect(within(nav()).getAllByRole('link').map((entry) => entry.getAttribute('title')))
       .toEqual(['Voice model (not ready)', 'Conversation', 'Products', 'Costs'])
     expect(link('Voice model').getAttribute('aria-current')).toBe('page')
@@ -368,7 +376,7 @@ describe('shell', () => {
     fireEvent.click(button)
     await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith('https://auth.localhost/'))
     expect(backend.of('POST /api/auth/logout')).toHaveLength(1)
-    expect(screen.queryByText('OpenAI API key')).toBeNull()
+    expect(screen.queryByLabelText('OpenAI API key')).toBeNull()
     expect(screen.queryByText('ada@example.test')).toBeNull()
   })
 
@@ -485,7 +493,7 @@ describe('messages', () => {
     save()
     const error = await screen.findByText('Choose a mode')
     expect(error.closest('.field')).toBeTruthy()
-    expect(screen.getByLabelText('Mode').getAttribute('aria-describedby')).toBe(error.id)
+    expect(screen.getByRole('group', { name: 'Mode' }).getAttribute('aria-describedby')).toBe(error.id)
     expect(screen.getByRole('alert').textContent).toBe('Invalid')
   })
 
@@ -497,7 +505,7 @@ describe('messages', () => {
     expect(await violations()).toEqual([])
     routes['GET /api/settings'] = () => [200, view]
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await screen.findByText('OpenAI API key')
+    await screen.findByLabelText('OpenAI API key')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -596,13 +604,13 @@ describe('signing in through authBuddy', () => {
     expect(replace).not.toHaveBeenCalled()
     expect(await violations()).toEqual([])
     backend.routes['POST /api/auth/refresh'] = () => grant('back')
-    await screen.findByText('OpenAI API key', {}, { timeout: 3000 })
+    await screen.findByLabelText('OpenAI API key', {}, { timeout: 3000 })
   })
 
   /** A Claude token that is being typed, beside a changed setting. */
   async function typing() {
     await signedIn()
-    fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'composed' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Claude' }))
     const key = screen.getByLabelText<HTMLInputElement>('Subscription token')
     fireEvent.change(key, { target: { value: 'sk-half-typed' } })
     return key
@@ -673,7 +681,7 @@ describe('signing in through authBuddy', () => {
     await waitFor(() => expect(replace).toHaveBeenCalledOnce())
     signedOut()
     await transition('pageshow')
-    expect(screen.queryByText('OpenAI API key')).toBeNull()
+    expect(screen.queryByLabelText('OpenAI API key')).toBeNull()
     await waitFor(() => expect(replace).toHaveBeenCalledTimes(2))
     expect(screen.queryByRole('navigation')).toBeNull()
   })

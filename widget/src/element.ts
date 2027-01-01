@@ -2,6 +2,7 @@ import type { Confirmation } from '../../shared/types.ts'
 import { type VoiceApi, voiceApi } from './api.ts'
 import { ConversationController, type Dependencies, REVIEW_SECONDS, type Registration, type View } from './conversation.ts'
 import type { ConnectionEvents, ConnectionOptions, ProviderConnection } from './provider/types.ts'
+import { Ring } from './ring.ts'
 import styles from './styles.ts'
 
 export const CONTRACT_VERSION = 1
@@ -63,6 +64,8 @@ export class HomebuddyVoice extends HTMLElement {
   #configured = false
   #loading = false
   #parts?: ReturnType<typeof build>
+  /** What the product was last told. */
+  #active = false
   /** The confirmation that the window shows. */
   #shown?: string
 
@@ -98,6 +101,7 @@ export class HomebuddyVoice extends HTMLElement {
     window.removeEventListener('pagehide', this.#leave)
     document.removeEventListener('visibilitychange', this.#visibility)
     clearInterval(this.#poll)
+    this.#parts?.ring.stop()
     void this.#controller?.end('button')
   }
 
@@ -142,16 +146,25 @@ export class HomebuddyVoice extends HTMLElement {
     this.#render(this.#controller!.view)
   }
 
+  #report(active: boolean) {
+    if (active === this.#active) return
+    this.#active = active
+    this.#options?.onConversation?.(active)
+  }
+
   #render(view: View) {
     const parts = this.#parts
     if (!parts) return
-    const { button, status, text, link, notice, confirm } = parts
+    const { button, ring, status, text, link, notice, confirm } = parts
     const waiting = view.confirmation !== null
     const state = waiting ? 'waiting for confirmation' : STATE_NAMES[view.state]
     const running = view.state in STATUS
     button.setAttribute('aria-label', running ? `Stop voice control, ${state}` : `Start voice control, ${state}`)
     button.setAttribute('aria-pressed', String(running))
     button.dataset.state = view.state
+    this.#report(running || waiting || view.state === 'notice')
+    if (view.state === 'speaking' && this.isConnected) ring.start(() => this.#controller?.sound)
+    else ring.stop()
     const message = waiting ? 'Waiting for your confirmation'
       : view.message || (running ? STATUS[view.state as keyof typeof STATUS] : '')
     // Writing the same text again could have it announced again, every second of a countdown.
@@ -240,7 +253,7 @@ function build(root: ShadowRoot, controller: ConversationController) {
   root.innerHTML = `<style>${styles}</style>
     <div class="dock">
       <p class="status" role="status" aria-live="polite" hidden><span></span> <a hidden target="_blank" rel="noopener">Open voice settings</a></p>
-      <button type="button" class="talk">${MICROPHONE}</button>
+      <div class="control"><button type="button" class="talk">${MICROPHONE}</button><span class="wave"></span><span class="wave"></span><canvas class="ring" aria-hidden="true"></canvas></div>
     </div>
     <dialog class="notice" aria-labelledby="notice-title">
       <h2 id="notice-title">Before you talk</h2><p></p>
@@ -257,6 +270,7 @@ function build(root: ShadowRoot, controller: ConversationController) {
   const confirm = find<HTMLDialogElement>('.confirm')
   const parts = {
     button: find<HTMLButtonElement>('.talk'),
+    ring: new Ring(find<HTMLCanvasElement>('.ring')),
     status: find<HTMLParagraphElement>('.status'),
     text: find<HTMLSpanElement>('.status span'),
     link: find<HTMLAnchorElement>('.status a'),

@@ -31,9 +31,12 @@ export function claudeConnection(
   /** The conversation does not end for silence while the user speaks or waits for the answer. */
   const report = () => { if (!closed) events.userSpeaking(hearing || answering()) }
   const answering = () => running !== undefined && !running.silent
+  const analyser = options.audio!.createAnalyser()
+  analyser.fftSize = 256
+  analyser.connect(options.audio!.destination)
   const speaker = new Speaker(options.audio!, options.speak, {
     speaking: (active) => events.state(active ? 'speaking' : 'listening'), failed,
-  })
+  }, analyser)
   let recognizer: ServiceRecognizer | undefined
   let dialogue: Dialogue | undefined
 
@@ -156,6 +159,7 @@ export function claudeConnection(
       waiting.push({ type: 'note', text })
     },
     requestReply,
+    sound: () => analyser,
     close() {
       closed = true
       stop()

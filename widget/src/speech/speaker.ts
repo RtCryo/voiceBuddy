@@ -33,6 +33,7 @@ type Item = {
 export class Speaker {
   readonly #context: AudioContext
   readonly #speak: Speak
+  readonly #output: AudioNode
   readonly #events: SpeakerEvents
   #active = true
   #buffer = ''
@@ -44,9 +45,10 @@ export class Speaker {
   #heard: { text: string; until: number }[] = []
   #slow?: ReturnType<typeof setTimeout>
 
-  constructor(context: AudioContext, speak: Speak, events: SpeakerEvents) {
+  constructor(context: AudioContext, speak: Speak, events: SpeakerEvents, output: AudioNode = context.destination) {
     this.#context = context
     this.#speak = speak
+    this.#output = output
     this.#events = events
   }
 
@@ -188,7 +190,7 @@ export class Speaker {
         if (this.#end <= context.currentTime) this.#end = context.currentTime + START_SECONDS
         const source = context.createBufferSource()
         source.buffer = buffer
-        source.connect(context.destination)
+        source.connect(this.#output)
         source.start(this.#end)
         if (!item.sources.length) this.#at(item, this.#end, () => { this.#heard = [...this.#heard, { text: item.text, until: Infinity }].slice(-KEPT_SENTENCES) })
         item.sources.push(source)
